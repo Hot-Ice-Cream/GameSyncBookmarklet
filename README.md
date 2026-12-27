@@ -204,7 +204,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-12），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-13），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
@@ -215,4 +215,8 @@ v2026.12.27-10 maimai 基本資料加卡名/Rating 兩列（見上），
 網址不動。v2026.12.27-12 修妮姬身份 popup 網址 404：popup 改開
 目前頁面 location.href，錯誤頁「前往 Shifty Pad 網站」改
 https://www.blablalink.com/shiftyspad/home（進去後點妮姬圖鑑）。
+v2026.12.27-13 安裝頁視覺改版成工具入口站：hero 區、頂部三張
+小工具入口大卡導向各小工具網站，下方三遊戲頁籤分區（每區只放
+該遊戲書籤按鈕、小工具連結與使用步驟），深色主題、各遊戲主題色，
+純 CSS 無外部圖片/字型，功能/連結/書籤 href 不變。
 書籤本身不含任何個人資料或試算表 ID。
