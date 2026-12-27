@@ -206,7 +206,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-16），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-17），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
@@ -234,3 +234,6 @@ hover 與 focus 過渡、跨頁淡入，尊重 prefers-reduced-motion）
 簡單，或複製程式碼後加書籤編輯換網址；iPhone Safari 書籤列表
 點、Android Chrome 網址列打書籤名點 javascript 項），每遊戲頁
 有複製書籤程式碼按鈕，面板按鈕加大好按。
+v2026.12.27-17 三支面板 header 改 flex（標題可縮可換行、關閉鈕
+固定不被壓），修 maimai 標題與關閉鈕重疊；關閉按鈕只留 ✕
+（aria-label 保留「關閉」）。

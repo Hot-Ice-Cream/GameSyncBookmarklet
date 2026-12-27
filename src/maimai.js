@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-16';
+  var GSB_VERSION = 'v2026.12.27-17';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -930,19 +930,28 @@
       'padding:14px 16px', 'font:14px/1.6 sans-serif', 'text-align:left'
     ].join(';');
 
+    // Header 用 flex：標題可縮可換行，關閉鈕固定不被壓，
+    // 避免標題（含版本號）與右上關閉鈕重疊（手機窄寬亦然）。
+    var header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:flex-start;gap:8px;margin-bottom:6px';
     var title = document.createElement('div');
     title.textContent = 'maimai 成績同步 ' + GSB_VERSION;
-    title.style.cssText = 'font-size:16px;font-weight:bold;margin-bottom:6px';
-    panel.appendChild(title);
+    title.style.cssText = 'flex:1 1 auto;min-width:0;font-size:16px;font-weight:bold;overflow-wrap:anywhere';
+    header.appendChild(title);
 
     var closeBtn = document.createElement('button');
-    closeBtn.textContent = '關閉 ✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;cursor:pointer';
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕';
+    closeBtn.setAttribute('aria-label', '關閉');
+    closeBtn.title = '關閉';
+    closeBtn.style.cssText = 'flex:0 0 auto;white-space:nowrap;background:none;border:none;'
+      + 'color:inherit;font-size:18px;line-height:1.2;padding:2px 4px;cursor:pointer';
     closeBtn.onclick = function () {
       cancelled = true;
       if (panel.parentNode) panel.parentNode.removeChild(panel);
     };
-    panel.appendChild(closeBtn);
+    header.appendChild(closeBtn);
+    panel.appendChild(header);
 
     var status = document.createElement('div');
     status.textContent = '準備中…';

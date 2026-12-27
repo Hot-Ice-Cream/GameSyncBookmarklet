@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-16';
+  const GSB_VERSION = 'v2026.12.27-17';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -886,10 +886,12 @@
       + 'max-height:calc(100vh - 24px);overflow:auto;background:#16181d;color:#f2f3f5;border:1px solid #3a3f4a;'
       + 'border-radius:12px;padding:14px 16px;font:14px/1.55 -apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;'
       + 'box-shadow:0 8px 32px rgba(0,0,0,.55)';
-    panel.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
-      + '<strong style="font-size:16px">CHUNITHM 成績抓取 ' + GSB_VERSION + '</strong>'
-      + '<button type="button" data-gsb-close style="background:#2a2e37;color:#f2f3f5;border:1px solid #454b59;'
-      + 'border-radius:8px;padding:2px 10px;cursor:pointer">關閉</button></div>'
+    // Header flex：標題可縮可換行，關閉鈕（只留 ✕）固定不被壓，
+    // 避免標題與關閉鈕重疊（手機窄寬亦然）。
+    panel.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
+      + '<strong style="flex:1 1 auto;min-width:0;font-size:16px;overflow-wrap:anywhere">CHUNITHM 成績抓取 ' + GSB_VERSION + '</strong>'
+      + '<button type="button" data-gsb-close aria-label="關閉" title="關閉" style="flex:0 0 auto;white-space:nowrap;'
+      + 'background:none;border:none;color:#f2f3f5;font-size:18px;line-height:1.2;padding:2px 4px;cursor:pointer">✕</button></div>'
       + '<div data-gsb-status style="margin-top:8px;color:#c9cedb"></div>'
       + '<div data-gsb-log style="margin-top:6px;font-size:12.5px;color:#9aa3b5;white-space:pre-wrap"></div>'
       + '<div data-gsb-buttons style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"></div>'

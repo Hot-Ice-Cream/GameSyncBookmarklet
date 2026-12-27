@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-16';
+  const GSB_VERSION = 'v2026.12.27-17';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -977,10 +977,12 @@
     'box-shadow:0 8px 32px rgba(0,0,0,.45)',
   ].join(';');
   panel.innerHTML =
-    '<div style="display:flex;justify-content:space-between;align-items:center">' +
-    '<strong style="font-size:16px">妮姬同步（BlaBlaLink）' + GSB_VERSION + '</strong>' +
-    '<button id="gsb-close" style="background:none;border:none;color:#f2f4f8;' +
-    'font-size:18px;cursor:pointer" aria-label="關閉">✕</button></div>' +
+    // Header flex：標題可縮可換行，關閉鈕（只留 ✕）固定不被壓，
+    // 避免標題與關閉鈕重疊（手機窄寬亦然）。
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">' +
+    '<strong style="flex:1 1 auto;min-width:0;font-size:16px;overflow-wrap:anywhere">妮姬同步（BlaBlaLink）' + GSB_VERSION + '</strong>' +
+    '<button id="gsb-close" style="flex:0 0 auto;white-space:nowrap;background:none;border:none;color:#f2f4f8;' +
+    'font-size:18px;line-height:1.2;padding:2px 4px;cursor:pointer" aria-label="關閉" title="關閉">✕</button></div>' +
     '<div id="gsb-status" style="margin:10px 0;white-space:pre-wrap">準備中…</div>' +
     '<div id="gsb-goto" style="margin:8px 0"></div>' +
     '<div id="gsb-popup-action" style="margin:8px 0;display:none">' +
