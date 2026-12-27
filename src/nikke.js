@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-15';
+  const GSB_VERSION = 'v2026.12.27-16';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -1013,16 +1013,16 @@
   const popupActionEl = panel.querySelector('#gsb-popup-action');
   const btnPopup = panel.querySelector('#gsb-popup-btn');
   btnPopup.style.cssText = 'background:#3b82f6;color:#fff;border:none;' +
-    'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px';
+    'border-radius:8px;padding:12px;cursor:pointer;font-size:14px';
   // popup 必須在使用者點擊的 handler 內同步 window.open，
   // await 之後才開會被瀏覽器擋（2026-12-27 15:39 實測 blocked）。
   btnPopup.addEventListener('click', () => {
     openPopupCaptureFromGesture();
   });
   btnCopyAll.style.cssText = 'background:#3b82f6;color:#fff;border:none;' +
-    'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px';
+    'border-radius:8px;padding:12px;cursor:pointer;font-size:14px';
   btnTransfer.style.cssText = 'background:#177245;color:#fff;border:none;' +
-    'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px;font-weight:700';
+    'border-radius:8px;padding:12px;cursor:pointer;font-size:14px;font-weight:700';
   // 傳到網站看：點擊 handler 內同步開窗，tsv 與複製全部同一份 state.packTSV。
   btnTransfer.addEventListener('click', () => {
     startTransfer(state.packTSV, (message) => setStatus(message));
@@ -1080,7 +1080,7 @@
     a.href = SHIFTY_PAD_HOME_URL;
     a.textContent = label || '前往 Shifty Pad 網站';
     a.style.cssText = 'display:inline-block;background:#3b82f6;color:#fff;' +
-      'text-decoration:none;border-radius:8px;padding:8px 14px;font-weight:700';
+      'text-decoration:none;border-radius:8px;padding:12px 14px;font-weight:700';
     box.appendChild(a);
     const hint = document.createElement('div');
     hint.style.cssText = 'margin-top:6px;color:#c6cdd9;font-size:13px';

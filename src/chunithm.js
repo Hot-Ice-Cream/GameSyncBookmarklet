@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-15';
+  const GSB_VERSION = 'v2026.12.27-16';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -940,7 +940,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.style.cssText = 'background:#3b82f6;color:#fff;border:1px solid #3b82f6;border-radius:8px;'
-      + 'padding:8px 14px;cursor:pointer;font-size:14px;font-weight:700';
+      + 'padding:12px 14px;cursor:pointer;font-size:14px;font-weight:700';
     btn.textContent = label;
     btn.addEventListener('click', async () => {
       const ok = await copyText(tsv);
@@ -953,7 +953,7 @@
     const transferBtn = document.createElement('button');
     transferBtn.type = 'button';
     transferBtn.style.cssText = 'background:#177245;color:#fff;border:1px solid #177245;'
-      + 'border-radius:8px;padding:8px 14px;cursor:pointer;font-size:14px;font-weight:700';
+      + 'border-radius:8px;padding:12px 14px;cursor:pointer;font-size:14px;font-weight:700';
     transferBtn.textContent = '傳到網站看';
     const transferStatus = document.createElement('div');
     transferStatus.style.cssText = 'width:100%;font-size:12.5px;color:#9aa3b5';
@@ -980,7 +980,7 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.style.cssText = 'background:#2a2e37;color:#f2f3f5;border:1px solid #454b59;'
-        + 'border-radius:8px;padding:6px 10px;cursor:pointer;font-size:13px';
+        + 'border-radius:8px;padding:10px 12px;cursor:pointer;font-size:13px';
       const label = page.name;
       b.textContent = label;
       b.addEventListener('click', async () => {
@@ -1010,7 +1010,7 @@
       go.href = CHUNITHM_HOME_URL;
       go.textContent = '前往 CHUNITHM NET 網站';
       go.style.cssText = 'display:inline-block;background:#3b82f6;color:#fff;' +
-        'text-decoration:none;border-radius:8px;padding:8px 14px;font-weight:700';
+        'text-decoration:none;border-radius:8px;padding:12px 14px;font-weight:700';
       box.appendChild(go);
       return;
     }

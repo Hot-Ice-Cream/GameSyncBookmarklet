@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-15';
+  var GSB_VERSION = 'v2026.12.27-16';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -1010,7 +1010,7 @@
 
       var packTsv = rowsToTsv(result.packRows);
       var copyBtn = document.createElement('button');
-      copyBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px;' +
+      copyBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:12px;' +
         'cursor:pointer;border:1px solid #bbb;border-radius:8px;background:#fafafa';
       var copyLabel = '複製全部';
       copyBtn.textContent = copyLabel;
@@ -1027,7 +1027,7 @@
 
       // 傳到網站看：一鍵 postMessage 單包到公開小工具，不經試算表。
       var transferBtn = document.createElement('button');
-      transferBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px;' +
+      transferBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:12px;' +
         'cursor:pointer;border:1px solid #177245;border-radius:8px;' +
         'background:#177245;color:#fff;font-weight:bold';
       transferBtn.textContent = '傳到網站看';
@@ -1056,7 +1056,7 @@
       buildDetailPages(result.scores, result.titles, result.syncTime, result.playerInfo)
         .forEach(function (page) {
           var btn = document.createElement('button');
-          btn.style.cssText = 'padding:6px 10px;cursor:pointer;border:1px solid #bbb;' +
+          btn.style.cssText = 'padding:10px 12px;cursor:pointer;border:1px solid #bbb;' +
             'border-radius:8px;background:#fafafa';
           if (!page.rows) {
             btn.textContent = page.name + '（抓取失敗）';
