@@ -206,7 +206,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-14），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-15），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
@@ -226,3 +226,5 @@ v2026.12.27-14 移除完整版書籤只留熱更新版；安裝站拆入口頁�
 三遊戲獨立頁面（入口三張大卡超連結導到 maimai.html／
 chunithm.html／nikke.html，不是同一頁選單；各頁只放該遊戲書籤、
 步驟與開啟小工具按鈕，index.html 與 install.html 同內容）。
+v2026.12.27-15 入口卡說明縮短（抓分書籤＋小工具），
+入口與三遊戲頁文案精簡，功能不變。
