@@ -2,7 +2,9 @@
 
 公開友善的複製貼上版：不用 Python、不用 Google OAuth、不用 Apps Script、不用伺服器。
 書籤 JS 在玩家已登入的遊戲網站頁面裡同源抓分，面板主按鈕「複製全部」
-複製單包精簡 TSV，貼到自己 Google 試算表「資料」分頁的 A1。
+複製單包精簡 TSV，貼到自己 Google 試算表「資料」分頁的 A1；
+另有「傳到網站看」一鍵把單包數據 postMessage 傳到公開範本版顯示，
+不經試算表（見下協定）。
 maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按鈕（見下），
 妮姬只有單包。唯讀，不改遊戲設定。
 
@@ -14,10 +16,42 @@ maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按�
 ## 使用
 
 開 `install.html`，把按鈕拖到書籤列（每遊戲兩顆：熱更新版與完整版，
-擇一），登入對應網站後按書籤，按「複製全部」，
-先清空試算表「資料」分頁舊內容，再點 A1 貼上。貼上只貼值，格式/公式不會跟著過去。
+擇一），登入對應網站後按書籤。抓完按「傳到網站看」直接傳到公開
+範本版看，或按「複製全部」，先清空試算表「資料」分頁舊內容，
+再點 A1 貼上。貼上只貼值，格式/公式不會跟著過去。
 maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐頁複製，
 逐頁清空同名分頁後貼 A1（兩種貼法擇一，網站雙輸入都讀）。
+
+## 傳到網站看（一鍵傳輸，v2026.12.27-9）
+
+面板抓取成功後（錯誤頁面／未登入／抓取中不顯示，同 v-5 規則）
+「傳到網站看」按鈕與「複製全部」並列，熱更新版與完整版都有。
+點擊 handler 內同步 `window.open` 對應公開範本版加 `#gsb-transfer`：
+
+- maimai：`https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer`
+- CHUNITHM：`https://hot-ice-cream.github.io/ChunithmListPublic/#gsb-transfer`
+- 妮姬：`https://hot-ice-cream.github.io/NikkeListPublic/#gsb-transfer`
+
+協定（postMessage，書籤端）：
+
+1. popup 被擋（`window.open` 回 null）面板提示允許彈出視窗，
+   或改用「複製全部」貼試算表。
+2. 監聽 `message`，只接受 `event.origin` 為
+   `https://hot-ice-cream.github.io`、`event.source` 為自己開的
+   popup、`data.type==='gsb-ready'`、`data.game` 相符的訊息；
+   收到後只回一次
+   `popup.postMessage({type:'gsb-data', game, version:1,
+   format:'single', tsv:單包TSV全文, sentAt:ISO時間},
+   'https://hot-ice-cream.github.io')`。
+   `tsv` 與「複製全部」內容逐字相同（同一變數）。
+3. 等網站回 `{type:'gsb-ack', game, ok}`（同樣驗證 origin/source）：
+   `ok` 顯示「已傳到網站」；`ok:false` 顯示網站錯誤
+   （`error`/`message`）；15 秒逾時或 popup 被關顯示傳輸未完成、
+   請改用複製貼表。監聽器與計時器用完移除，不重複傳送。
+4. 安全：數據只在玩家瀏覽器的兩個視窗之間傳，不上傳伺服器；
+   書籤只認公開範本版 origin 與自己開的視窗，網站端亦應只接受
+   對應遊戲網站來源。網站接收端由三個公開範本版各自實作，
+   本倉庫只含書籤送出端。
 
 ## 熱更新版與完整版（v2026.12.27-7）
 
@@ -164,8 +198,9 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-8），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-9），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開範本
 網站連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
-卡片下方既有連結保留。
+卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
+一鍵 postMessage 傳輸（協定見上），單包/詳細版格式不變。
 書籤本身不含任何個人資料或試算表 ID。

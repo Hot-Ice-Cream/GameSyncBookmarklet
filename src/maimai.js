@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-8';
+  var GSB_VERSION = 'v2026.12.27-9';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -769,6 +769,80 @@
       });
   }
 
+
+  // 一鍵傳到網站（postMessage）：開公開範本版新視窗，等網站回
+  // gsb-ready 後送單包 TSV（與複製全部逐字相同），等 gsb-ack 確認。
+  // 只接受該 origin 且來源為自己開的 popup 的訊息；數據只在兩視窗
+  // 之間傳，不上傳伺服器。逾時/被關/被擋退回複製貼表。
+  var TRANSFER_GAME = 'maimai';
+  var TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
+  var TRANSFER_URL = 'https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer';
+  var TRANSFER_TIMEOUT_MS = 15000;
+  function startTransfer(tsv, onStatus, env) {
+    env = env || {};
+    var openWindow = env.openWindow || function (u) { return window.open(u, '_blank'); };
+    var addListener = env.addEventListener || function (t, f) { window.addEventListener(t, f); };
+    var removeListener = env.removeEventListener || function (t, f) { window.removeEventListener(t, f); };
+    var setTimer = env.setTimeout || setTimeout;
+    var clearTimer = env.clearTimeout || clearTimeout;
+    var setPoll = env.setInterval || setInterval;
+    var clearPoll = env.clearInterval || clearInterval;
+    var now = env.now || function () { return new Date(); };
+    var popup = openWindow(TRANSFER_URL);
+    if (!popup) {
+      onStatus('傳輸視窗被瀏覽器擋下了，請允許彈出視窗後再按一次，' +
+        '或改用「複製全部」貼試算表。');
+      return null;
+    }
+    onStatus('已開啟網站，等待網站準備好…');
+    var sent = false;
+    var done = false;
+    var timer = null;
+    var poll = null;
+    function cleanup() {
+      removeListener('message', onMessage);
+      if (timer !== null) clearTimer(timer);
+      if (poll !== null) clearPoll(poll);
+    }
+    function finish(message) {
+      if (done) return;
+      done = true;
+      cleanup();
+      onStatus(message);
+    }
+    function onMessage(event) {
+      if (!event || event.origin !== TRANSFER_ORIGIN ||
+          event.source !== popup || !event.data ||
+          event.data.game !== TRANSFER_GAME) return;
+      if (event.data.type === 'gsb-ready' && !sent) {
+        sent = true;
+        popup.postMessage({
+          type: 'gsb-data', game: TRANSFER_GAME, version: 1,
+          format: 'single', tsv: tsv, sentAt: now().toISOString()
+        }, TRANSFER_ORIGIN);
+        onStatus('數據已送出，等待網站確認…');
+      } else if (event.data.type === 'gsb-ack') {
+        if (event.data.ok) {
+          finish('已傳到網站 ✓ 可以在新視窗看成績了。');
+        } else {
+          var detail = event.data.error || event.data.message || '';
+          finish('網站回報傳輸失敗' + (detail ? '：' + detail : '') +
+            '，請改用「複製全部」貼試算表。');
+        }
+      }
+    }
+    addListener('message', onMessage);
+    timer = setTimer(function () {
+      finish('傳輸未完成（逾時），請改用「複製全部」貼試算表。');
+    }, TRANSFER_TIMEOUT_MS);
+    poll = setPoll(function () {
+      if (popup.closed) {
+        finish('傳輸未完成（網站視窗已關閉），請改用「複製全部」貼試算表。');
+      }
+    }, 500);
+    return popup;
+  }
+
   // ------------------------------------------------------------------
   // 面板 UI（中文 overlay：進度 / 錯誤 / 複製按鈕 / 關閉）
   // ------------------------------------------------------------------
@@ -886,13 +960,14 @@
         body.appendChild(warn);
       }
 
+      var packTsv = rowsToTsv(result.packRows);
       var copyBtn = document.createElement('button');
       copyBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px;' +
         'cursor:pointer;border:1px solid #bbb;border-radius:8px;background:#fafafa';
       var copyLabel = '複製全部';
       copyBtn.textContent = copyLabel;
       copyBtn.onclick = function () {
-        var tsv = rowsToTsv(result.packRows);
+        var tsv = packTsv;
         copyText(tsv).catch(function () { copyTextFallback(tsv); }).then(function () {
           copyBtn.textContent = '已複製全部 ✓ 到試算表「資料」分頁清空舊資料後點 A1 貼上';
           setTimeout(function () { copyBtn.textContent = copyLabel; }, 4000);
@@ -901,6 +976,22 @@
         });
       };
       body.appendChild(copyBtn);
+
+      // 傳到網站看：一鍵 postMessage 單包到公開範本版，不經試算表。
+      var transferBtn = document.createElement('button');
+      transferBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px;' +
+        'cursor:pointer;border:1px solid #177245;border-radius:8px;' +
+        'background:#177245;color:#fff;font-weight:bold';
+      transferBtn.textContent = '傳到網站看';
+      var transferStatus = document.createElement('div');
+      transferStatus.style.cssText = 'margin:6px 0;color:#555';
+      transferBtn.onclick = function () {
+        startTransfer(packTsv, function (message) {
+          transferStatus.textContent = message;
+        });
+      };
+      body.appendChild(transferBtn);
+      body.appendChild(transferStatus);
 
       // 分開複製（詳細版）：逐頁按鈕，貼到同名分頁 A1（先清空舊內容）。
       var detailTitle = document.createElement('div');
@@ -977,7 +1068,12 @@
     rowsToTsv: rowsToTsv,
     createPacer: createPacer,
     formatSyncTime: formatSyncTime,
-    runSync: runSync
+    runSync: runSync,
+    TRANSFER_GAME: TRANSFER_GAME,
+    TRANSFER_ORIGIN: TRANSFER_ORIGIN,
+    TRANSFER_URL: TRANSFER_URL,
+    TRANSFER_TIMEOUT_MS: TRANSFER_TIMEOUT_MS,
+    startTransfer: startTransfer
   };
   if (typeof window !== 'undefined') window.__GSB_MAIMAI__ = api;
   globalThis.__GSB_MAIMAI__ = api;

@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-8';
+  const GSB_VERSION = 'v2026.12.27-9';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -804,6 +804,80 @@
     return typeof body;
   }
 
+
+  // 一鍵傳到網站（postMessage）：開公開範本版新視窗，等網站回
+  // gsb-ready 後送單包 TSV（與複製全部逐字相同），等 gsb-ack 確認。
+  // 只接受該 origin 且來源為自己開的 popup 的訊息；數據只在兩視窗
+  // 之間傳，不上傳伺服器。逾時/被關/被擋退回複製貼表。
+  const TRANSFER_GAME = 'nikke';
+  const TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
+  const TRANSFER_URL = 'https://hot-ice-cream.github.io/NikkeListPublic/#gsb-transfer';
+  const TRANSFER_TIMEOUT_MS = 15000;
+  function startTransfer(tsv, onStatus, env) {
+    env = env || {};
+    const openWindow = env.openWindow || ((u) => window.open(u, '_blank'));
+    const addListener = env.addEventListener || ((t, f) => window.addEventListener(t, f));
+    const removeListener = env.removeEventListener || ((t, f) => window.removeEventListener(t, f));
+    const setTimer = env.setTimeout || setTimeout;
+    const clearTimer = env.clearTimeout || clearTimeout;
+    const setPoll = env.setInterval || setInterval;
+    const clearPoll = env.clearInterval || clearInterval;
+    const now = env.now || (() => new Date());
+    const popup = openWindow(TRANSFER_URL);
+    if (!popup) {
+      onStatus('傳輸視窗被瀏覽器擋下了，請允許彈出視窗後再按一次，'
+        + '或改用「複製全部」貼試算表。');
+      return null;
+    }
+    onStatus('已開啟網站，等待網站準備好…');
+    let sent = false;
+    let done = false;
+    let timer = null;
+    let poll = null;
+    function cleanup() {
+      removeListener('message', onMessage);
+      if (timer !== null) clearTimer(timer);
+      if (poll !== null) clearPoll(poll);
+    }
+    function finish(message) {
+      if (done) return;
+      done = true;
+      cleanup();
+      onStatus(message);
+    }
+    function onMessage(event) {
+      if (!event || event.origin !== TRANSFER_ORIGIN
+          || event.source !== popup || !event.data
+          || event.data.game !== TRANSFER_GAME) return;
+      if (event.data.type === 'gsb-ready' && !sent) {
+        sent = true;
+        popup.postMessage({
+          type: 'gsb-data', game: TRANSFER_GAME, version: 1,
+          format: 'single', tsv, sentAt: now().toISOString(),
+        }, TRANSFER_ORIGIN);
+        onStatus('數據已送出，等待網站確認…');
+      } else if (event.data.type === 'gsb-ack') {
+        if (event.data.ok) {
+          finish('已傳到網站 ✓ 可以在新視窗看成績了。');
+        } else {
+          const detail = event.data.error || event.data.message || '';
+          finish('網站回報傳輸失敗' + (detail ? '：' + detail : '')
+            + '，請改用「複製全部」貼試算表。');
+        }
+      }
+    }
+    addListener('message', onMessage);
+    timer = setTimer(() => {
+      finish('傳輸未完成（逾時），請改用「複製全部」貼試算表。');
+    }, TRANSFER_TIMEOUT_MS);
+    poll = setPoll(() => {
+      if (popup.closed) {
+        finish('傳輸未完成（網站視窗已關閉），請改用「複製全部」貼試算表。');
+      }
+    }, 500);
+    return popup;
+  }
+
   // 暴露純函式供 node 測試（及除錯）；不含任何身份資料。
   const api = {
     NAME_MAP,
@@ -842,6 +916,8 @@
     makeApiPost,
     isSupportedLocation,
     NIKKE_LIST_URL,
+    TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL,
+    TRANSFER_TIMEOUT_MS, startTransfer,
   };
   if (typeof window !== 'undefined') window.__GSB_NIKKE__ = api;
   if (globalThis.__GSB_TEST__) return;
@@ -914,9 +990,11 @@
     // 都不顯示，抓取成功才由 showCopyArea() 顯示（2026-12-27 使用者定）。
     '<div id="gsb-copy-area" style="display:none">' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-    '<button id="gsb-copy-all" disabled>複製全部</button></div>' +
+    '<button id="gsb-copy-all" disabled>複製全部</button>' +
+    '<button id="gsb-transfer" disabled>傳到網站看</button></div>' +
     '<div style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
-    '複製後貼到試算表「資料」分頁的 <b>A1</b>（含表頭）。' +
+    '按「傳到網站看」直接把數據傳到公開範本版看，不經試算表；' +
+    '或複製後貼到試算表「資料」分頁的 <b>A1</b>（含表頭）。' +
     '單包 A:X 共 24 欄，一名角色一列，含戰力／突破／收藏品／裝備／' +
     '技能／造型編號與 12 欄詞條。本程式只讀取資料，不會更改任何設定。</div></div>' +
     '<div id="gsb-warnings" style="margin-top:10px;color:#ffd479;' +
@@ -928,6 +1006,7 @@
   const statusEl = panel.querySelector('#gsb-status');
   const warningsEl = panel.querySelector('#gsb-warnings');
   const btnCopyAll = panel.querySelector('#gsb-copy-all');
+  const btnTransfer = panel.querySelector('#gsb-transfer');
   const copyAreaEl = panel.querySelector('#gsb-copy-area');
   const popupActionEl = panel.querySelector('#gsb-popup-action');
   const btnPopup = panel.querySelector('#gsb-popup-btn');
@@ -940,6 +1019,12 @@
   });
   btnCopyAll.style.cssText = 'background:#3b82f6;color:#fff;border:none;' +
     'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px';
+  btnTransfer.style.cssText = 'background:#177245;color:#fff;border:none;' +
+    'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px;font-weight:700';
+  // 傳到網站看：點擊 handler 內同步開窗，tsv 與複製全部同一份 state.packTSV。
+  btnTransfer.addEventListener('click', () => {
+    startTransfer(state.packTSV, (message) => setStatus(message));
+  });
   panel.querySelector('#gsb-close').addEventListener('click', () => {
     state.cancelled = true;
     if (state.attemptDebounceTimer) {
@@ -961,6 +1046,7 @@
   function showCopyArea() {
     copyAreaEl.style.display = '';
     btnCopyAll.disabled = false;
+    btnTransfer.disabled = false;
   }
   function hideCopyArea() { copyAreaEl.style.display = 'none'; }
   function showPopupButton() { popupActionEl.style.display = ''; }
@@ -1754,7 +1840,7 @@
     showCopyArea();
     setStatus('完成：API 角色 ' + nameCodes.length + ' 名，已產生 ' +
       result.rows.length + ' 列。\n' +
-      '按「複製全部」，再貼到試算表「資料」分頁的 A1。');
+      '按「傳到網站看」直接看，或按「複製全部」貼到試算表「資料」分頁的 A1。');
     setWarnings(result.warnings);
     if (state.restoreHooks) state.restoreHooks();
     renderDiag();

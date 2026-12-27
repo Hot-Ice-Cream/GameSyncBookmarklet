@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-8';
+  const GSB_VERSION = 'v2026.12.27-9';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -800,6 +800,80 @@
     return null; // 三次失敗：該難度不產生資料，面板標記失敗
   }
 
+
+  // 一鍵傳到網站（postMessage）：開公開範本版新視窗，等網站回
+  // gsb-ready 後送單包 TSV（與複製全部逐字相同），等 gsb-ack 確認。
+  // 只接受該 origin 且來源為自己開的 popup 的訊息；數據只在兩視窗
+  // 之間傳，不上傳伺服器。逾時/被關/被擋退回複製貼表。
+  const TRANSFER_GAME = 'chunithm';
+  const TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
+  const TRANSFER_URL = 'https://hot-ice-cream.github.io/ChunithmListPublic/#gsb-transfer';
+  const TRANSFER_TIMEOUT_MS = 15000;
+  function startTransfer(tsv, onStatus, env) {
+    env = env || {};
+    const openWindow = env.openWindow || ((u) => window.open(u, '_blank'));
+    const addListener = env.addEventListener || ((t, f) => window.addEventListener(t, f));
+    const removeListener = env.removeEventListener || ((t, f) => window.removeEventListener(t, f));
+    const setTimer = env.setTimeout || setTimeout;
+    const clearTimer = env.clearTimeout || clearTimeout;
+    const setPoll = env.setInterval || setInterval;
+    const clearPoll = env.clearInterval || clearInterval;
+    const now = env.now || (() => new Date());
+    const popup = openWindow(TRANSFER_URL);
+    if (!popup) {
+      onStatus('傳輸視窗被瀏覽器擋下了，請允許彈出視窗後再按一次，'
+        + '或改用「複製全部」貼試算表。');
+      return null;
+    }
+    onStatus('已開啟網站，等待網站準備好…');
+    let sent = false;
+    let done = false;
+    let timer = null;
+    let poll = null;
+    function cleanup() {
+      removeListener('message', onMessage);
+      if (timer !== null) clearTimer(timer);
+      if (poll !== null) clearPoll(poll);
+    }
+    function finish(message) {
+      if (done) return;
+      done = true;
+      cleanup();
+      onStatus(message);
+    }
+    function onMessage(event) {
+      if (!event || event.origin !== TRANSFER_ORIGIN
+          || event.source !== popup || !event.data
+          || event.data.game !== TRANSFER_GAME) return;
+      if (event.data.type === 'gsb-ready' && !sent) {
+        sent = true;
+        popup.postMessage({
+          type: 'gsb-data', game: TRANSFER_GAME, version: 1,
+          format: 'single', tsv, sentAt: now().toISOString(),
+        }, TRANSFER_ORIGIN);
+        onStatus('數據已送出，等待網站確認…');
+      } else if (event.data.type === 'gsb-ack') {
+        if (event.data.ok) {
+          finish('已傳到網站 ✓ 可以在新視窗看成績了。');
+        } else {
+          const detail = event.data.error || event.data.message || '';
+          finish('網站回報傳輸失敗' + (detail ? '：' + detail : '')
+            + '，請改用「複製全部」貼試算表。');
+        }
+      }
+    }
+    addListener('message', onMessage);
+    timer = setTimer(() => {
+      finish('傳輸未完成（逾時），請改用「複製全部」貼試算表。');
+    }, TRANSFER_TIMEOUT_MS);
+    poll = setPoll(() => {
+      if (popup.closed) {
+        finish('傳輸未完成（網站視窗已關閉），請改用「複製全部」貼試算表。');
+      }
+    }, 500);
+    return popup;
+  }
+
   // ------------------------------------------------------------ 面板 UI
 
   let panel = null;
@@ -874,6 +948,20 @@
       setTimeout(() => { btn.textContent = label; }, 2600);
     });
     box.appendChild(btn);
+    // 傳到網站看：一鍵 postMessage 單包到公開範本版，不經試算表。
+    // tsv 與複製全部共用同一變數，逐字相同。
+    const transferBtn = document.createElement('button');
+    transferBtn.type = 'button';
+    transferBtn.style.cssText = 'background:#177245;color:#fff;border:1px solid #177245;'
+      + 'border-radius:8px;padding:8px 14px;cursor:pointer;font-size:14px;font-weight:700';
+    transferBtn.textContent = '傳到網站看';
+    const transferStatus = document.createElement('div');
+    transferStatus.style.cssText = 'width:100%;font-size:12.5px;color:#9aa3b5';
+    transferBtn.addEventListener('click', () => {
+      startTransfer(tsv, (message) => { transferStatus.textContent = message; });
+    });
+    box.appendChild(transferBtn);
+    box.appendChild(transferStatus);
     // 分開複製（詳細版）：逐頁按鈕，貼到同名分頁 A1（先清空舊內容）。
     const detailBox = document.createElement('div');
     detailBox.style.cssText = 'width:100%;margin-top:6px';
@@ -1016,6 +1104,7 @@
     buildPackRows, buildPack, buildDetailPages, hasPackData, lookupConstants,
     extractToken, errorCodeOf, isLoginHtml, isSupportedLocation, CHUNITHM_HOME_URL,
     PACK_SECTIONS, PACK_HEADERS, PACK_HINT, DETAIL_HEADERS, LINKED_GATES, GATE_ICON_HASH,
+    TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL, TRANSFER_TIMEOUT_MS, startTransfer,
     constantsCount: CONSTANTS.size,
     unknownImgs,
   };
