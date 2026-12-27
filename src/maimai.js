@@ -1,0 +1,878 @@
+/*
+ * maimai 成績同步書籤小程式（bookmarklet 本體，build 時才包上 javascript: 前綴）
+ *
+ * 由 GameSync_Share/maimai_sync.py（+ common.py 的登入/驗證碼判斷）移植。
+ * 使用方式：在已登入的 https://maimaidx-eng.com/maimai-mobile/ 頁面點書籤，
+ * 本程式以 same-origin fetch（credentials: 'include'，只用 GET、唯讀）
+ * 依序抓 home（登入檢查）、六種難度的 MUSIC GENRE genre=99 頁、
+ * 五個稀有度的稱號頁，請求間隔至少 700ms（比照 Python REQUEST_INTERVAL=0.7）。
+ * 抓完在頁面上顯示中文面板，只有一顆「複製全部」按鈕：複製的是單包精簡 TSV，
+ * 到 Google 試算表「資料」分頁先清空舊資料，再點 A1 貼上即可。單包依序為
+ * [基本資料]／[全曲成績]／[稱號] 三區段（區段標記在 A 欄、下一列是表頭、
+ * 區段之間空一列；稱號抓取失敗時省略 [稱號] 區段，面板會顯示警告）。
+ * 全曲成績只含有成績的譜面與精簡欄位（歌曲／譜面／難度／達成率／FC/AP／
+ * Sync／DX分數）：分類／版本／等級／定數等靜態資料與 Rank／DX ✦／DX % 等
+ * 可推導欄位都不輸出，改由網站的曲目目錄補齊；稱號也只輸出稱號與稀有度。
+ *
+ * 與 Python 版的已知差異（書籤環境限制，非偷懶）：
+ * - 書籤讀不到使用者試算表，且 NET 列表頁本來就抓不到分類／版本／定數，
+ *   所以單包直接不輸出這些欄位（見上）；全曲成績只含有成績的譜面
+ *   （Python parse_blocks 同樣跳過無達成率者，未打譜面靠網站目錄補齊）。
+ * - Python 用 Playwright 捲動頁面並可點 button 型 AJAX 分頁；
+ *   fetch 拿到的是伺服器回傳的完整 HTML，無法執行該頁 JS，
+ *   因此只跟隨 <a> 型「下一頁」連結（rel=next / aria-label / 連結文字）。
+ * - 分頁去重簽名 Python 用 SHA-1，這裡用 djb2（只作去重，足夠）。
+ */
+(function () {
+  'use strict';
+
+  // ------------------------------------------------------------------
+  // 常數（與 maimai_sync.py / config.py 一致）
+  // ------------------------------------------------------------------
+  var BASE_URL = 'https://maimaidx-eng.com/maimai-mobile/';
+  var GENRE_PATH = 'record/musicGenre/search/?genre=99&diff=';
+  var DIFFICULTY_DIFFS = [
+    ['BASIC', '0'],
+    ['ADVANCED', '1'],
+    ['EXPERT', '2'],
+    ['MASTER', '3'],
+    ['Re:MASTER', '4'],
+    ['UTAGE', '10']
+  ];
+  var DIFFICULTY_TABS = DIFFICULTY_DIFFS.map(function (d) { return d[0]; });
+  // 單包精簡欄位：分類／版本／等級／定數（靜態，網站目錄補）與
+  // Rank／DX ✦／DX %（可由達成率／DX分數推導）都不輸出。
+  var SCORE_HEADERS = ['歌曲', '譜面', '難度', '達成率', 'FC/AP', 'Sync', 'DX分數'];
+  var TROPHY_PATH = 'collection/trophy/?rare=';
+  var TROPHY_RARITIES = [
+    ['0', 'NORMAL'],
+    ['1', 'BRONZE'],
+    ['2', 'SILVER'],
+    ['3', 'GOLD'],
+    ['4', 'RAINBOW']
+  ];
+  var TITLE_HEADERS = ['稱號', '稀有度'];
+  var REQUEST_INTERVAL_MS = 700; // config.py REQUEST_INTERVAL 預設 0.7 秒
+  var MAX_RETRIES = 2;           // config.py MAIMAI_MAX_RETRIES 預設 2
+  var MAX_PAGES = 50;            // _fetch_page 分頁上限
+
+  var RANKS = [
+    [101.0, 'SSS+'], [100.5, 'SSS'], [100.0, 'SS+'], [99.5, 'SS'],
+    [99.0, 'S+'], [97.0, 'S'], [94.0, 'AAA'], [90.0, 'AA'],
+    [80.0, 'A'], [75.0, 'BBB'], [70.0, 'BB'], [60.0, 'B'],
+    [50.0, 'C'], [0.0, 'D']
+  ];
+  var FC_MAP = {
+    'music_icon_app.png': 'AP+', 'music_icon_ap.png': 'AP',
+    'music_icon_fcp.png': 'FC+', 'music_icon_fc.png': 'FC'
+  };
+  var SYNC_MAP = {
+    'music_icon_fsdp.png': 'FSD+', 'music_icon_fdxp.png': 'FSD+',
+    'music_icon_fsd.png': 'FSD', 'music_icon_fdx.png': 'FSD',
+    'music_icon_fsp.png': 'FS+', 'music_icon_fs.png': 'FS',
+    'music_icon_sync.png': 'SYNC'
+  };
+
+  // ------------------------------------------------------------------
+  // 小工具（對應 common.norm / BeautifulSoup stripped_strings / get_text）
+  // ------------------------------------------------------------------
+  function norm(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  }
+
+  // BeautifulSoup 的 stripped_strings：文件順序、逐段 trim、去掉空段。
+  function strippedStrings(node, out) {
+    out = out || [];
+    if (!node) return out;
+    var children = node.childNodes || [];
+    for (var i = 0; i < children.length; i++) {
+      var child = children[i];
+      if (child.nodeType === 3) {
+        var text = String(child.textContent || '').trim();
+        if (text) out.push(text);
+      } else if (child.nodeType === 1) {
+        strippedStrings(child, out);
+      }
+    }
+    return out;
+  }
+
+  function textOf(node) {
+    return node ? strippedStrings(node).join(' ') : '';
+  }
+
+  function toArray(list) {
+    return Array.prototype.slice.call(list || []);
+  }
+
+  function defaultParseHtml(html) {
+    return new DOMParser().parseFromString(html, 'text/html');
+  }
+
+  // ------------------------------------------------------------------
+  // 成績欄位解析（逐函式對應 maimai_sync.py）
+  // ------------------------------------------------------------------
+  function rankFromRate(rate) {
+    var value = parseFloat(String(rate).replace('%', '').trim());
+    if (isNaN(value)) return '';
+    for (var i = 0; i < RANKS.length; i++) {
+      if (value >= RANKS[i][0]) return RANKS[i][1];
+    }
+    return 'D';
+  }
+
+  // 達成率保留小數 4 位（NET 原始精度），不足補 0，不四捨五入。
+  function findRate(text) {
+    var match = /(?<!\d)(\d{1,3})\.(\d{1,4})\s*%/.exec(text);
+    if (!match) return '';
+    return match[1] + '.' + (match[2] + '0000').slice(0, 4) + '%';
+  }
+
+  function findLevel(block, rawText) {
+    var selectors = ['.music_lv_block', '.music_lv', '.music_difficulty', '.music_level'];
+    for (var i = 0; i < selectors.length; i++) {
+      var node = block.querySelector(selectors[i]);
+      if (node) {
+        var found = /(?:1[0-5]|[1-9])(?:\.\d)?\+?/.exec(textOf(node));
+        if (found) return found[0];
+      }
+    }
+    // 先排除百分比與 DX 分數，避免把分數數字誤判成等級。
+    var cleaned = rawText.replace(/\d[\d,]*\s*\/\s*\d[\d,]*/g, ' ');
+    cleaned = cleaned.replace(/\d{1,3}\.\d{1,4}\s*%/g, ' ');
+    var m = /(?<!\d)(1[0-5]|[1-9])(?:\.\d)?\+?(?!\d)/.exec(cleaned);
+    return m ? m[0] : '';
+  }
+
+  function parseSongName(block) {
+    var selectors = ['.music_name_block', '.music_title', '.music_name', '.basic_block'];
+    for (var i = 0; i < selectors.length; i++) {
+      var node = block.querySelector(selectors[i]);
+      if (node) {
+        var value = textOf(node);
+        if (value) return value;
+      }
+    }
+    var lines = strippedStrings(block).map(norm).filter(Boolean);
+    for (var j = 0; j < lines.length; j++) {
+      var line = lines[j];
+      if (line.indexOf('%') === -1 &&
+          !/BASIC|ADVANCED|EXPERT|MASTER|Re:MASTER|UTAGE/i.test(line)) {
+        if (line.length >= 2 && !/^[0-9.+\-/, ]+$/.test(line)) return line;
+      }
+    }
+    return '';
+  }
+
+  function classListOf(el) {
+    return String((el && el.getAttribute && el.getAttribute('class')) || '')
+      .split(/\s+/).filter(Boolean);
+  }
+
+  function isScoreBack(el) {
+    return classListOf(el).some(function (c) {
+      return /^music_.+_score_back$/.test(c);
+    });
+  }
+
+  // 解析單一難度 genre 頁（doc 為 DOMParser 文件或測試用假 DOM）。
+  // 只回傳有達成率的譜面，與 Python parse_blocks 相同。
+  function parseBlocks(doc, difficulty) {
+    var results = [];
+    var blocks = toArray(doc.querySelectorAll('div.w_450.m_15.p_r.f_0'));
+
+    // 找不到預期外層結構時，以 score_back 作為備援（排除巢狀內層）。
+    if (!blocks.length) {
+      toArray(doc.querySelectorAll("div[class*='_score_back']")).forEach(function (block) {
+        if (!isScoreBack(block)) return;
+        var parent = block.parentElement;
+        while (parent) {
+          if (parent.tagName && parent.tagName.toLowerCase() === 'div' && isScoreBack(parent)) return;
+          parent = parent.parentElement;
+        }
+        blocks.push(block);
+      });
+    }
+
+    blocks.forEach(function (block) {
+      var nameElem = block.querySelector('.music_name_block');
+      var songName = nameElem ? textOf(nameElem) : parseSongName(block);
+      if (!songName) return;
+
+      var rawText = textOf(block);
+      var level = findLevel(block, rawText);
+
+      // 譜面類型：STD / DX / UTAGE / UTAGE Buddy
+      var chartType = '';
+      var kindImg = block.querySelector('img.music_kind_icon') ||
+        block.querySelector(
+          "img[src*='music_standard'], img[src*='music_dx'], img[src*='music_utage']");
+      if (kindImg) {
+        var kindSrc = String(kindImg.getAttribute('src') || '').toLowerCase();
+        if (kindSrc.indexOf('music_standard.png') !== -1) chartType = 'STD';
+        else if (kindSrc.indexOf('music_dx.png') !== -1) chartType = 'DX';
+        else if (kindSrc.indexOf('music_utage_buddy.png') !== -1) chartType = 'UTAGE Buddy';
+        else if (kindSrc.indexOf('music_utage.png') !== -1) chartType = 'UTAGE';
+      }
+      // BUDDY 譜另有 music_utage_buddy.png 徽章（與漢字徽章並存）
+      if (chartType === 'UTAGE' && block.querySelector("img[src*='music_utage_buddy']")) {
+        chartType = 'UTAGE Buddy';
+      }
+      // 透過外層 ID 判斷 STD（備援）
+      if (!chartType) {
+        var blockId = String(block.getAttribute('id') || '').toLowerCase();
+        if (blockId.indexOf('sta_') === 0) chartType = 'STD';
+      }
+
+      var rate = findRate(rawText);
+      if (!rate) return; // 未打譜面不列入（同 Python）
+      var rank = rankFromRate(rate);
+
+      var fc = '';
+      var sync = '';
+      toArray(block.querySelectorAll('img')).forEach(function (img) {
+        var src = String(img.getAttribute('src') || '');
+        var filename = src.split('?')[0].split('/').pop().toLowerCase();
+        if (FC_MAP[filename]) fc = FC_MAP[filename];
+        if (SYNC_MAP[filename]) sync = SYNC_MAP[filename];
+      });
+
+      var dxScore = '';
+      var scoreBlocks = toArray(block.querySelectorAll('.music_score_block'));
+      for (var i = 0; i < scoreBlocks.length; i++) {
+        var match = /([\d,]+)\s*\/\s*([\d,]+)/.exec(textOf(scoreBlocks[i]));
+        if (match) {
+          dxScore = match[1].replace(/,/g, '') + '/' + match[2].replace(/,/g, '');
+          break;
+        }
+      }
+
+      // DX ✦ 與 DX % 由 DX 分數比例計算
+      var dxStar = '';
+      var dxPct = '';
+      if (dxScore) {
+        var parts = dxScore.split('/');
+        var cur = parseInt(parts[0], 10);
+        var total = parseInt(parts[1], 10);
+        if (total) {
+          var ratio = cur / total * 100;
+          dxPct = ratio.toFixed(1) + '%';
+          dxStar = '0';
+          var thresholds = [[97, 5], [95, 4], [93, 3], [90, 2], [85, 1]];
+          for (var t = 0; t < thresholds.length; t++) {
+            if (ratio >= thresholds[t][0]) { dxStar = String(thresholds[t][1]); break; }
+          }
+        }
+      }
+
+      results.push({
+        '歌曲': songName,
+        '譜面': chartType,
+        '難度': difficulty,
+        '等級': level,
+        '達成率': rate,
+        'Rank': rank,
+        'FC/AP': fc || '-',
+        'Sync': sync || '-',
+        'DX ✦': dxStar,
+        'DX %': dxPct,
+        'DX 分數': dxScore
+      });
+    });
+
+    return results;
+  }
+
+  // ------------------------------------------------------------------
+  // 稱號解析（對應 parse_trophy_page）
+  // 每筆稱號固定三段純文字：稀有度標籤、稱號名稱、取得條件。
+  // SETTING TITLE 區塊與列表重複，靠（稀有度, 名稱, 條件）去重；
+  // RANDOM 區塊的稀有度標籤不是本頁稀有度，自然被濾掉。
+  // ------------------------------------------------------------------
+  function parseTrophyPage(doc, rarity) {
+    var pageText = strippedStrings(doc).join(' ');
+    var ownMatch = new RegExp(rarity + '\\s*\\(You own[：:]\\s*(\\d+)\\)').exec(pageText);
+    var youOwn = ownMatch ? parseInt(ownMatch[1], 10) : null;
+    var countMatch = /TITLE COUNT[：:]\s*(\d+)/.exec(pageText);
+    var titleCount = countMatch ? parseInt(countMatch[1], 10) : null;
+
+    var titles = [];
+    var seen = {};
+    function add(name, condition) {
+      name = name.trim();
+      condition = condition.trim();
+      if (!name) return;
+      var key = rarity + '\u0000' + name + '\u0000' + condition;
+      if (seen[key]) return;
+      seen[key] = true;
+      titles.push({ '稀有度': rarity, '稱號': name, '取得條件': condition });
+    }
+
+    // 方法一：找內含恰好三段文字、第一段是本頁稀有度的最小區塊。
+    var candidates = [];
+    toArray(doc.querySelectorAll('div, li, section, article')).forEach(function (block) {
+      var strings = strippedStrings(block).filter(function (s) {
+        return s !== 'Using Currently'; // 裝備中稱號多一段徽章文字，先拿掉
+      });
+      if (strings.length === 3 && strings[0] === rarity) {
+        candidates.push({ block: block, strings: strings });
+      }
+    });
+    var candidateSet = new Set(candidates.map(function (c) { return c.block; }));
+    candidates.forEach(function (c) {
+      var hasCandidateChild = toArray(c.block.querySelectorAll('*')).some(function (child) {
+        return candidateSet.has(child);
+      });
+      if (!hasCandidateChild) add(c.strings[1], c.strings[2]);
+    });
+
+    // 方法二（備援）：筆數與 You own 對不上時，改用文字順序解析。
+    if (youOwn !== null && titles.length !== youOwn) {
+      titles = [];
+      seen = {};
+      var strings = strippedStrings(doc).filter(function (s) {
+        return s !== 'Using Currently';
+      });
+      var start = -1;
+      for (var i = 0; i < strings.length; i++) {
+        if (strings[i].indexOf('You own') !== -1) { start = i + 1; break; }
+      }
+      if (start !== -1) {
+        var j = start;
+        while (j + 2 < strings.length) {
+          if (strings[j] !== rarity) break;
+          add(strings[j + 1], strings[j + 2]);
+          j += 3;
+        }
+      }
+    }
+
+    return { titles: titles, youOwn: youOwn, titleCount: titleCount };
+  }
+
+  // ------------------------------------------------------------------
+  // 登入 / 驗證碼判斷（對應 common.is_login_page / is_captcha）
+  // ------------------------------------------------------------------
+  function bodyTextLower(doc) {
+    var body = (doc && doc.body) || doc;
+    return String((body && body.textContent) || '').toLowerCase();
+  }
+
+  function isLoginPage(doc, url) {
+    var u = String(url || '').toLowerCase();
+    var markers = ['/login', '/signin', '/sign-in', 'oauth', 'auth/login'];
+    for (var i = 0; i < markers.length; i++) {
+      if (u.indexOf(markers[i]) !== -1) return true;
+    }
+    // 只在明確登入表單存在時判斷，避免因頁面出現 Facebook 字樣誤判。
+    var hasPassword = doc.querySelectorAll('input[type="password"]').length > 0;
+    var text = bodyTextLower(doc);
+    var hasLoginWord = ['sign in', 'log in', '登入', 'login'].some(function (w) {
+      return text.indexOf(w) !== -1;
+    });
+    return hasPassword && hasLoginWord;
+  }
+
+  function isCaptchaPage(doc) {
+    var text = bodyTextLower(doc);
+    var markers = ['captcha', '滑動', '拼圖', 'security verification', 'verify you are human', '拖動滑塊'];
+    for (var i = 0; i < markers.length; i++) {
+      if (text.indexOf(markers[i]) !== -1) return true;
+    }
+    return doc.querySelectorAll(
+      'iframe[src*="captcha"], [class*="captcha"], [id*="captcha"]').length > 0;
+  }
+
+  function isSupportedLocation(loc) {
+    return !!loc &&
+      loc.hostname === 'maimaidx-eng.com' &&
+      String(loc.pathname || '').indexOf('/maimai-mobile/') === 0;
+  }
+
+  // 下一頁連結（對應 _fetch_page 的 <a> 分頁探索；button 型 AJAX 分頁無法以 fetch 移植）
+  function findNextUrl(doc, currentUrl) {
+    var href = null;
+    var relNext = doc.querySelector('a[rel="next"], a[aria-label*="next" i]');
+    if (relNext) href = relNext.getAttribute('href');
+    if (!href) {
+      var anchors = toArray(doc.querySelectorAll('a[href]'));
+      for (var i = 0; i < anchors.length; i++) {
+        var label = norm(textOf(anchors[i])).toLowerCase();
+        if (label === 'next' || label === '下一頁' || label === '›' || label === '>') {
+          href = anchors[i].getAttribute('href');
+          break;
+        }
+      }
+    }
+    if (!href || /^javascript:/i.test(String(href).trim())) return null;
+    try {
+      var next = new URL(href, currentUrl);
+      if (next.hostname !== 'maimaidx-eng.com') return null; // 只跟隨同站連結
+      return next.href;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 單包精簡組裝（2026-12-27 定案）：全部貼進「資料」分頁 A1，
+  // 依序 [基本資料]／[全曲成績]／[稱號]，標記在 A 欄、下一列表頭、
+  // 區段之間空一列。靜態欄位（分類／版本／等級／定數）與可推導欄位
+  // （Rank／DX ✦／DX %）不輸出，網站以曲目目錄補齊。
+  // ------------------------------------------------------------------
+  function isPlayed(score) {
+    return !!norm(score['達成率']);
+  }
+
+  function scoreToRow(score) {
+    var rate = score['達成率'] || '';
+    return [
+      score['歌曲'] || '', score['譜面'] || '', score['難度'] || '',
+      findRate(rate) || rate, // 達成率固定四位小數
+      score['FC/AP'] || '', score['Sync'] || '', score['DX 分數'] || ''
+    ];
+  }
+
+  function formatSyncTime(date) {
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+      ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+  }
+
+  // titles 為 null 時省略 [稱號] 區段（同 Python 稱號失敗不影響成績）。
+  function buildPack(scores, titles, syncTime) {
+    var played = scores.filter(isPlayed);
+    var rows = [
+      ['[基本資料]'],
+      ['項目', '內容'],
+      ['同步時間', syncTime],
+      ['譜面總數', scores.length],
+      ['有成績譜面', played.length]
+    ];
+    DIFFICULTY_TABS.forEach(function (diff) {
+      var sub = scores.filter(function (s) {
+        return norm(s['難度']).toUpperCase() === diff.toUpperCase();
+      });
+      rows.push([diff, sub.filter(isPlayed).length + '/' + sub.length]);
+    });
+
+    rows.push([]);
+    rows.push(['[全曲成績]']);
+    rows.push(SCORE_HEADERS.slice());
+    played.forEach(function (score) { rows.push(scoreToRow(score)); });
+
+    if (titles) {
+      rows.push([]);
+      rows.push(['[稱號]']);
+      rows.push(TITLE_HEADERS.slice());
+      titles.forEach(function (t) { rows.push([t['稱號'], t['稀有度']]); });
+    }
+
+    return rows;
+  }
+
+  /*
+   * 防公式（對應 common.safe_cell）：字串以 + 或 = 開頭（如曲名「+♂」）
+   * 貼進 Google 試算表會被當公式變 #ERROR!。前置單引號讓 Sheets
+   * 以純文字貼上（引號本身不顯示）。Python 是 USER_ENTERED 寫入時加，
+   * 這裡是 TSV 複製時加，效果相同。
+   */
+  function safeCell(value) {
+    if (typeof value === 'string' && (value.charAt(0) === '+' || value.charAt(0) === '=')) {
+      return "'" + value;
+    }
+    return value;
+  }
+
+  function rowsToTsv(rows) {
+    return rows.map(function (row) {
+      return row.map(function (cell) {
+        // TSV 內不能有 tab/換行，否則貼上會錯欄；以空白取代。
+        return String(safeCell(cell == null ? '' : cell)).replace(/[\t\r\n]+/g, ' ');
+      }).join('\t');
+    }).join('\n');
+  }
+
+  // ------------------------------------------------------------------
+  // 請求節奏：任兩次請求之間至少間隔 intervalMs（預設 700ms）
+  // ------------------------------------------------------------------
+  function createPacer(options) {
+    options = options || {};
+    var intervalMs = options.intervalMs == null ? REQUEST_INTERVAL_MS : options.intervalMs;
+    var now = options.now || function () { return Date.now(); };
+    var sleep = options.sleep || function (ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    };
+    var lastEnd = null;
+    return {
+      before: function () {
+        if (lastEnd === null) return Promise.resolve();
+        var wait = intervalMs - (now() - lastEnd);
+        return wait > 0 ? sleep(wait) : Promise.resolve();
+      },
+      after: function () { lastEnd = now(); }
+    };
+  }
+
+  function signatureOf(html) {
+    var hash = 5381;
+    for (var i = 0; i < html.length; i++) {
+      hash = ((hash << 5) + hash + html.charCodeAt(i)) | 0;
+    }
+    return html.length + ':' + (hash >>> 0).toString(16);
+  }
+
+  function fatalError(message) {
+    var err = new Error(message);
+    err.fatal = true; // 登入失效/驗證碼：同 Python，不重試、直接停止
+    return err;
+  }
+
+  /*
+   * 主抓取流程（可注入 fetch/parseHtml/sleep 供測試）。
+   * 回傳 { scores, titles, titleError, syncTime, packRows }；
+   * 稱號失敗只記 titleError，不擋成績（同 Python）。
+   */
+  function runSync(options) {
+    options = options || {};
+    var fetchFn = options.fetchFn || function (url) {
+      return fetch(url, { credentials: 'include', headers: { 'Accept': 'text/html' } });
+    };
+    var parseHtml = options.parseHtml || defaultParseHtml;
+    var baseUrl = options.baseUrl || BASE_URL;
+    var sleep = options.sleep || function (ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    };
+    var onProgress = options.onProgress || function () {};
+    var isCancelled = options.isCancelled || function () { return false; };
+    var pacer = createPacer({
+      intervalMs: options.intervalMs, now: options.now, sleep: sleep
+    });
+    var totalSteps = 1 + DIFFICULTY_DIFFS.length + TROPHY_RARITIES.length;
+    var doneSteps = 0;
+
+    function progress(message) {
+      onProgress({ message: message, done: doneSteps, total: totalSteps });
+    }
+    function checkCancelled() {
+      if (isCancelled()) throw fatalError('已取消');
+    }
+
+    // 單次 GET + 登入/驗證碼檢查（每頁都查，同 Python）
+    function fetchPage(url) {
+      checkCancelled();
+      return pacer.before().then(function () {
+        checkCancelled();
+        return fetchFn(url);
+      }).then(function (res) {
+        return Promise.resolve(res.text()).then(function (html) {
+          pacer.after();
+          var finalUrl = res.url || url;
+          if (!res.ok) throw new Error('請求失敗（HTTP ' + res.status + '）：' + url);
+          var doc = parseHtml(html);
+          var finalHost = '';
+          try { finalHost = new URL(finalUrl).hostname; } catch (e) { /* 忽略 */ }
+          if (finalHost && finalHost !== 'maimaidx-eng.com') {
+            throw fatalError('maimai NET 尚未登入（被轉到登入頁），請先登入後再點一次書籤。');
+          }
+          if (isCaptchaPage(doc)) {
+            throw fatalError('maimai NET 出現驗證碼／安全檢查，已停止抓取，請手動完成驗證後再試。');
+          }
+          if (isLoginPage(doc, finalUrl)) {
+            throw fatalError('maimai NET 尚未登入，請先登入（Facebook 或 SEGA ID）後再點一次書籤。');
+          }
+          return { doc: doc, html: html, url: finalUrl };
+        }, function (err) {
+          pacer.after();
+          throw err;
+        });
+      }, function (err) {
+        pacer.after();
+        throw err;
+      });
+    }
+
+    // 單一難度：跟隨下一頁連結（上限 50 頁、URL 與內容簽名去重），失敗重試。
+    function fetchDifficulty(difficulty, diffValue) {
+      var startUrl = new URL(GENRE_PATH + diffValue, baseUrl).href;
+      function attemptOnce() {
+        var rows = [];
+        var visitedUrls = {};
+        var visitedPages = {};
+        var pageCount = 0;
+        function nextPage(url) {
+          if (!url || pageCount >= MAX_PAGES || visitedUrls[url]) {
+            return Promise.resolve(rows);
+          }
+          visitedUrls[url] = true;
+          return fetchPage(url).then(function (page) {
+            var signature = signatureOf(page.html);
+            if (visitedPages[signature]) return rows;
+            visitedPages[signature] = true;
+            rows = rows.concat(parseBlocks(page.doc, difficulty));
+            pageCount += 1;
+            return nextPage(findNextUrl(page.doc, page.url));
+          });
+        }
+        return nextPage(startUrl);
+      }
+      function attempt(n) {
+        return attemptOnce().catch(function (err) {
+          if (err.fatal || n >= MAX_RETRIES) throw err;
+          // 同 Python：polite_sleep(REQUEST_INTERVAL * (attempt + 1))
+          return sleep(REQUEST_INTERVAL_MS * (n + 1)).then(function () {
+            return attempt(n + 1);
+          });
+        });
+      }
+      return attempt(0);
+    }
+
+    // 稱號：rare=0..4 逐頁抓，筆數對照 You own / TITLE COUNT（同 _fetch_titles）
+    function fetchTitles() {
+      var allTitles = [];
+      var titleCount = null;
+      var chain = Promise.resolve();
+      TROPHY_RARITIES.forEach(function (pair) {
+        chain = chain.then(function () {
+          progress('抓取稱號（' + pair[1] + '）…');
+          var url = new URL(TROPHY_PATH + pair[0], baseUrl).href;
+          return fetchPage(url).then(function (page) {
+            var parsed = parseTrophyPage(page.doc, pair[1]);
+            if (parsed.titleCount !== null) titleCount = parsed.titleCount;
+            if (parsed.youOwn === null) {
+              throw new Error(pair[1] + ' 稱號頁找不到 You own 筆數，停止抓稱號');
+            }
+            if (parsed.titles.length !== parsed.youOwn) {
+              throw new Error(pair[1] + ' 稱號解析 ' + parsed.titles.length +
+                ' 筆與 You own ' + parsed.youOwn + ' 不符，停止抓稱號');
+            }
+            allTitles = allTitles.concat(parsed.titles);
+            doneSteps += 1;
+            progress(pair[1] + ' 稱號：' + parsed.titles.length + ' 筆');
+          });
+        });
+      });
+      return chain.then(function () {
+        if (titleCount !== null && allTitles.length !== titleCount) {
+          throw new Error('稱號總數 ' + allTitles.length +
+            ' 與 TITLE COUNT ' + titleCount + ' 不符，停止抓稱號');
+        }
+        return allTitles;
+      });
+    }
+
+    var scores = [];
+    progress('檢查登入狀態…');
+    return fetchPage(new URL('home/', baseUrl).href)
+      .then(function () {
+        doneSteps += 1;
+        var chain = Promise.resolve();
+        DIFFICULTY_DIFFS.forEach(function (pair) {
+          chain = chain.then(function () {
+            progress('抓取 ' + pair[0] + ' 成績…');
+            return fetchDifficulty(pair[0], pair[1]).then(function (rows) {
+              scores = scores.concat(rows);
+              doneSteps += 1;
+              progress(pair[0] + ' 解析完成：' + rows.length + ' 筆');
+            });
+          });
+        });
+        return chain;
+      })
+      .then(function () {
+        if (!scores.length) {
+          throw fatalError('六種難度均未解析出任何有成績的譜面，已停止（避免誤貼空資料蓋掉試算表）。');
+        }
+        return fetchTitles().then(
+          function (titles) { return { titles: titles, titleError: null }; },
+          function (err) {
+            if (err.fatal) throw err; // 登入/驗證碼問題仍整體停止
+            doneSteps = totalSteps;
+            return { titles: null, titleError: err.message };
+          }
+        );
+      })
+      .then(function (titleResult) {
+        var syncTime = options.syncTime || formatSyncTime(new Date());
+        return {
+          scores: scores,
+          titles: titleResult.titles,
+          titleError: titleResult.titleError,
+          syncTime: syncTime,
+          packRows: buildPack(scores, titleResult.titles, syncTime)
+        };
+      });
+  }
+
+  // ------------------------------------------------------------------
+  // 面板 UI（中文 overlay：進度 / 錯誤 / 複製按鈕 / 關閉）
+  // ------------------------------------------------------------------
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return Promise.reject(new Error('clipboard unavailable'));
+  }
+
+  function copyTextFallback(text) {
+    var textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(textarea);
+    if (!ok) throw new Error('複製失敗，請再點一次按鈕。');
+  }
+
+  function main() {
+    var old = document.getElementById('gsb-maimai-panel');
+    if (old) old.parentNode.removeChild(old);
+
+    var cancelled = false;
+    var panel = document.createElement('div');
+    panel.id = 'gsb-maimai-panel';
+    panel.style.cssText = [
+      'position:fixed', 'top:12px', 'right:12px', 'z-index:2147483647',
+      'width:min(340px,calc(100vw - 24px))', 'max-height:calc(100vh - 24px)',
+      'overflow:auto', 'background:#fff', 'color:#222', 'border:1px solid #ccc',
+      'border-radius:12px', 'box-shadow:0 8px 30px rgba(0,0,0,.25)',
+      'padding:14px 16px', 'font:14px/1.6 sans-serif', 'text-align:left'
+    ].join(';');
+
+    var title = document.createElement('div');
+    title.textContent = 'maimai 成績同步';
+    title.style.cssText = 'font-size:16px;font-weight:bold;margin-bottom:6px';
+    panel.appendChild(title);
+
+    var closeBtn = document.createElement('button');
+    closeBtn.textContent = '關閉 ✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;cursor:pointer';
+    closeBtn.onclick = function () {
+      cancelled = true;
+      if (panel.parentNode) panel.parentNode.removeChild(panel);
+    };
+    panel.appendChild(closeBtn);
+
+    var status = document.createElement('div');
+    status.textContent = '準備中…';
+    panel.appendChild(status);
+
+    var barWrap = document.createElement('div');
+    barWrap.style.cssText = 'height:8px;background:#eee;border-radius:4px;margin:8px 0;overflow:hidden';
+    var bar = document.createElement('div');
+    bar.style.cssText = 'height:100%;width:0;background:#f39c12;transition:width .3s';
+    barWrap.appendChild(bar);
+    panel.appendChild(barWrap);
+
+    var body = document.createElement('div');
+    panel.appendChild(body);
+    document.body.appendChild(panel);
+
+    function showError(message) {
+      status.textContent = '';
+      bar.style.width = '0';
+      body.innerHTML = '';
+      var err = document.createElement('div');
+      err.style.cssText = 'color:#c0392b;white-space:pre-wrap';
+      err.textContent = '⚠ ' + message;
+      body.appendChild(err);
+    }
+
+    if (!isSupportedLocation(window.location)) {
+      showError('這個書籤要在 maimai NET 國際版頁面使用喔。\n' +
+        '目前頁面不對，未送出任何請求。點下面按鈕前往，登入後再點一次書籤。');
+      var go = document.createElement('a');
+      go.href = BASE_URL;
+      go.textContent = '前往 maimai DX NET 網站';
+      go.style.cssText = 'display:inline-block;margin-top:10px;background:#f39c12;' +
+        'color:#fff;text-decoration:none;border-radius:8px;padding:8px 14px;font-weight:bold';
+      body.appendChild(go);
+      return;
+    }
+
+    runSync({
+      isCancelled: function () { return cancelled; },
+      onProgress: function (p) {
+        status.textContent = p.message;
+        bar.style.width = Math.round(p.done / p.total * 100) + '%';
+      }
+    }).then(function (result) {
+      if (cancelled) return;
+      status.textContent = '抓取完成：成績 ' + result.scores.length + ' 筆' +
+        (result.titles ? '、稱號 ' + result.titles.length + ' 筆' : '') + '。';
+      bar.style.width = '100%';
+      body.innerHTML = '';
+
+      var hint = document.createElement('div');
+      hint.style.cssText = 'margin:6px 0;color:#555';
+      hint.textContent = '使用方式：點下面「複製全部」後，到 Google 試算表開啟「資料」分頁，先清空舊資料，再點選 A1 貼上（Ctrl+V）。' +
+        '達成率貼上的是完整四位小數精度，若顯示只剩兩位，請把該欄數字格式設為百分比四位小數。';
+      body.appendChild(hint);
+
+      if (result.titleError) {
+        var warn = document.createElement('div');
+        warn.style.cssText = 'color:#c0392b;margin:6px 0';
+        warn.textContent = '⚠ 稱號抓取失敗，本次略過 [稱號] 區段（成績不受影響）：' +
+          result.titleError;
+        body.appendChild(warn);
+      }
+
+      var copyBtn = document.createElement('button');
+      copyBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px;' +
+        'cursor:pointer;border:1px solid #bbb;border-radius:8px;background:#fafafa';
+      var copyLabel = '複製全部';
+      copyBtn.textContent = copyLabel;
+      copyBtn.onclick = function () {
+        var tsv = rowsToTsv(result.packRows);
+        copyText(tsv).catch(function () { copyTextFallback(tsv); }).then(function () {
+          copyBtn.textContent = '已複製全部 ✓ 到試算表「資料」分頁清空舊資料後點 A1 貼上';
+          setTimeout(function () { copyBtn.textContent = copyLabel; }, 4000);
+        }).catch(function (err) {
+          copyBtn.textContent = '複製失敗：' + err.message;
+        });
+      };
+      body.appendChild(copyBtn);
+    }).catch(function (err) {
+      if (cancelled) return;
+      showError(err && err.message ? err.message : String(err));
+    });
+  }
+
+  // 供測試取用純解析函式（瀏覽器上即 window.__GSB_MAIMAI__）
+  var api = {
+    SCORE_HEADERS: SCORE_HEADERS,
+    TITLE_HEADERS: TITLE_HEADERS,
+    DIFFICULTY_DIFFS: DIFFICULTY_DIFFS,
+    TROPHY_RARITIES: TROPHY_RARITIES,
+    REQUEST_INTERVAL_MS: REQUEST_INTERVAL_MS,
+    norm: norm,
+    strippedStrings: strippedStrings,
+    rankFromRate: rankFromRate,
+    findRate: findRate,
+    findLevel: findLevel,
+    parseSongName: parseSongName,
+    parseBlocks: parseBlocks,
+    parseTrophyPage: parseTrophyPage,
+    isLoginPage: isLoginPage,
+    isCaptchaPage: isCaptchaPage,
+    isSupportedLocation: isSupportedLocation,
+    findNextUrl: findNextUrl,
+    scoreToRow: scoreToRow,
+    buildPack: buildPack,
+    safeCell: safeCell,
+    rowsToTsv: rowsToTsv,
+    createPacer: createPacer,
+    formatSyncTime: formatSyncTime,
+    runSync: runSync
+  };
+  if (typeof window !== 'undefined') window.__GSB_MAIMAI__ = api;
+  globalThis.__GSB_MAIMAI__ = api;
+
+  // 測試時設定 globalThis.__GSB_TEST__ 可阻止自動執行
+  if (!globalThis.__GSB_TEST__) main();
+})();

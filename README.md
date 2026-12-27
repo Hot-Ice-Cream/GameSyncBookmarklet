@@ -1,0 +1,91 @@
+# GameSync 書籤抓分（maimai / CHUNITHM / 妮姬）
+
+公開友善的複製貼上版：不用 Python、不用 Google OAuth、不用 Apps Script、不用伺服器。
+書籤 JS 在玩家已登入的遊戲網站頁面裡同源抓分，面板只有一顆「複製全部」按鈕，
+複製單包 TSV 後貼到自己 Google 試算表「資料」分頁的 A1。唯讀，不改遊戲設定。
+
+2026-12-27 定案單包精簡格式：不要分開貼多個分頁；只存會變的資料，
+定位/評價/爆裂代碼/武器/類型/企業、分類/版本/定數/等級等網站內部寫死
+或可推算的東西不存，由網站目錄補齊。
+
+## 使用
+
+開 `install.html`，把按鈕拖到書籤列，登入對應網站後按書籤，按「複製全部」，
+先清空試算表「資料」分頁舊內容，再點 A1 貼上。貼上只貼值，格式/公式不會跟著過去。
+
+## 單包格式
+
+區段格式（maimai / CHUNITHM）：區段標記列（標記只在 A 欄，如 `[全曲成績]`）
+→ 表頭列 → 資料列，區段之間空一列。網站讀「資料」分頁後依標記拆段。
+妮姬無區段，表頭列 + 一名角色一列。
+
+- **maimai**（maimaidx-eng.com/maimai-mobile/，間隔 ≥700ms，12 個請求）：
+  - `[基本資料]` `項目,內容`：同步時間/譜面總數/有成績譜面/六難度 played/total
+  - `[全曲成績]` `歌曲,譜面,難度,達成率,FC/AP,Sync,DX分數`
+    （只含有成績譜面，達成率四位小數；分類/版本/等級/Rank/DX✦/DX%/定數不存）
+  - `[稱號]` `稱號,稀有度`（稱號抓取失敗時整段省略，面板警告）
+- **CHUNITHM**（chunithm-net-eng.com，間隔 ≥1000ms，token 輪替照 Python 版；
+  稱號頁只 GET 讀列表，絕不送出 setMain 設定表單）：
+  - `[基本資料]` `項目,內容`（玩家欄位）
+  - `[BEST 30]` / `[NEW 20]` `曲名,分數`
+  - `[全曲成績]` `曲名,難度,分數,FC,AJ`（五難度 + WORLD'S END 合併，
+    難度值為 BASIC/ADVANCED/EXPERT/MASTER/ULTIMA/WORLD'S END；
+    只留有成績譜面，分數整數；分類/版本/等級/定數/評級/單曲Rating/星數不存。
+    內嵌定數表仍供內部解析用，不輸出）
+  - `[LinkedGate]` `GATE,解禁狀態`（13 列，判讀不到標「待確認」不猜；
+    貼上會覆蓋人工維護的解禁狀態）
+  - `[稱號]` `稱號,稀有度`
+  - 部分失敗（單一難度/稱號/BEST-NEW 等）仍產單包並警告，缺段保留標記+表頭。
+- **妮姬**（blablalink.com Shifty Pad，API 兩請求間隔 700ms；名稱對照 193 筆內嵌）：
+  一名角色一列共 24 欄：
+  `角色,戰力,突破,收藏品,頭盔,胸甲,護臂,鞋子,技能1,技能2,爆裂技能,造型編號,`
+  `頭盔詞條1,頭盔詞條2,頭盔詞條3,胸甲詞條1,胸甲詞條2,胸甲詞條3,`
+  `護臂詞條1,護臂詞條2,護臂詞條3,鞋子詞條1,鞋子詞條2,鞋子詞條3`
+  詞條 12 欄 = 四部位 × option1–3 原始槽位，每格「名稱 數值%」
+  （如 `攻擊 11.81%`），無詞條留空；同部位重複名稱各占一格；
+  未知 function_type 保留原始類型名+數值並警告。
+  裝備寫法無/穿戴/Lv.0–5，突破星星/x01–x06/MAX，收藏品/珍藏品照舊。
+  陣容分頁不由書籤抓取（網站編輯/複製用，格式另見網站）。
+  身份參數探索流程同前版：hook 攔 api.blablalink.com POST 收集候選欄位、
+  掃 storage/cookie/IndexedDB、候選交叉組合唯讀驗證、自動點重新整理觸發重抓，
+  面板診斷不含身份值。2026-12-27 實測 storage 有 lip-user-info/intl_ubid/
+  login_meta 但無本名欄位，候選驗證版待複測。
+
+三支在錯誤網站或錯誤路徑按書籤，面板直接給「前往…網站」按鈕（maimai DX NET /
+CHUNITHM NET / Shifty Pad），不送出任何請求。
+
+共通：儲存格以 `+`/`=` 開頭（如曲名 `+♂`）前置單引號，避免 Sheets 當公式；
+複製走 Clipboard API，失敗退回 textarea。
+
+## 開發
+
+- `src/*.js`：書籤本體（IIFE，無 `javascript:` 前綴；解析函式掛
+  `window.__GSB_*__` 供測試，`globalThis.__GSB_TEST__` 時不自動執行）。
+  抓分邏輯與單包輸出分離，之後 OAuth 一鍵寫表可沿用。
+- `node build.mjs`：產生 `install.html`。
+- 測試：`node --test test/maimai.test.mjs test/chunithm.test.mjs test/nikke.test.mjs`
+  （fixture 依 Python parser 預期手工組；2026-12-27 單包版 maimai 16、
+  CHUNITHM 19、妮姬 16 項全過）。
+
+## 未實測（需真實登入驗證）
+
+三站單包版都還沒在真實登入狀態跑過：NET 實際 HTML 與 parser 假設是否一致、
+CHUNITHM token 流程、妮姬身份參數候選驗證、面板與剪貼簿表現、
+貼進 Sheets 後單引號與百分比呈現、CHUNITHM 大書籤拖放/同步。
+測試表已改單包格式（「資料」分頁；妮姬另有「陣容」分頁）。
+
+## 貼好後看成績（公開範本版）
+
+- maimai：https://hot-ice-cream.github.io/MaimaiListPublic/
+- CHUNITHM：https://hot-ice-cream.github.io/ChunithmListPublic/
+- 妮姬：https://hot-ice-cream.github.io/NikkeListPublic/
+
+公開範本版支援雙輸入：舊分頁版與書籤單頁版（「資料」分頁）都可以讀，
+自動偵測、狀態列標示目前讀的是哪一種。個人版不動。
+
+## 發布
+
+GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
+安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
+https://hot-ice-cream.github.io/GameSyncBookmarklet/
+書籤本身不含任何個人資料或試算表 ID。

@@ -1,0 +1,1340 @@
+/*
+ * NIKKE（BlaBlaLink Shifty Pad）同步書籤小程式
+ * 由 GameSync_Share/nikke_sync.py 移植：唯讀抓取，不改任何設定。
+ *
+ * 使用方式：在已登入的 blablalink.com Shifty Pad 妮姬清單頁執行本程式，
+ * 面板會抓取資料，之後按唯一的「複製全部」按鈕，把單包 TSV 貼到
+ * 試算表「資料」分頁的 A1（含 1 列表頭，資料第 2 列起）。
+ *   - 單包瘦身格式（2026-12-27 定案）：A:X 共 24 欄，一名角色一列；
+ *     前 12 欄為角色／戰力／突破／收藏品／四部位裝備／三技能／造型編號，
+ *     後 12 欄為四部位 × option1–3 詞條（原始槽位順序，每格「名稱 數值%」）。
+ *     不含定位／評價／爆裂代碼／武器／類型／企業／部隊。
+ *
+ * API（與 Python browser_post 相同）：
+ *   POST https://api.blablalink.com/api/game/proxy/Game/GetUserCharacters
+ *   POST https://api.blablalink.com/api/game/proxy/Game/GetUserCharacterDetails
+ *   headers 只有 Content-Type: application/json，credentials:'include'
+ *   （登入 cookie 由瀏覽器自動帶上，本程式不讀取、不保存 cookie）。
+ *   payload 需要玩家身份參數 {intl_open_id, nikke_area_id}，
+ *   Details 再加 name_codes 陣列（一次全抓）。
+ *
+ * 身份參數的取得（Python 是用 Playwright 攔截頁面自己發出的
+ * GetUserCharacters 請求 body；書籤程式執行時該請求早已發出、攔不到）：
+ *   1. 掃 localStorage / sessionStorage / 非 HttpOnly cookie /
+ *      頁面內嵌 JSON（如 __NEXT_DATA__），找 intl_open_id + nikke_area_id；
+ *      同時收集不同欄位名的候選（intl_ubid / uid / user_id / account…，
+ *      area / region / server / zone…），逐一以 GetUserCharacters 唯讀
+ *      驗證（2026-12-27 實測 storage 有 lip-user-info / intl_ubid /
+ *      login_meta 但無本名欄位，空 payload 回 1303001 param invalid，
+ *      所以不再送空 payload；無 area 候選時 fallback 試 1–5 與 TW）。
+ *   3. 一開始就掛 fetch / XHR / sendBeacon hook，自動點重新整理圖示與
+ *      篩選切換觸發頁面重抓；不行再指示使用者手動點，頁面發出
+ *      api.blablalink.com POST 請求時，
+ *      只擷取該請求 body 裡的 intl_open_id / nikke_area_id（只留記憶體，
+ *      不顯示、不儲存、不外傳），然後自動繼續。
+ *      注意：重新整理頁面會清掉書籤程式與 hook，請用站內切換頁面觸發。
+ */
+(() => {
+  'use strict';
+
+  const API_BASE = 'https://api.blablalink.com';
+  const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
+  const DETAILS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacterDetails';
+  const REQUEST_INTERVAL_MS = 700; // 對齊 Python REQUEST_INTERVAL 預設 0.7 秒
+
+  const PARTS = [
+    ['head', '頭盔'],
+    ['torso', '胸甲'],
+    ['arm', '護臂'],
+    ['leg', '鞋子'],
+  ];
+  const SKILL_FIELDS = ['skill1_lv', 'skill2_lv', 'ulti_skill_lv'];
+  // nikke_option_types.json 只有範例佔位內容，實際對照就是 Python 的
+  // DEFAULT_OPTION_MAP；nikke_equipment.json 同樣只有範例，程式未使用。
+  const OPTION_MAP = {
+    IncElementDmg: '優越',
+    StatAccuracyCircle: '命中',
+    StatAmmoLoad: '彈匣',
+    StatAtk: '攻擊',
+    StatChargeDamage: '蓄傷',
+    StatChargeTime: '蓄速',
+    StatCritical: '爆率',
+    StatCriticalDamage: '爆傷',
+    StatDef: '防禦',
+  };
+
+  // 單包表頭（24 欄，貼到「資料」分頁 A1）。詞條欄依部位
+  // （頭盔／胸甲／護臂／鞋子）× option1–3 原始槽位順序排列。
+  const PACK_HEADERS = [
+    '角色', '戰力', '突破', '收藏品',
+    '頭盔', '胸甲', '護臂', '鞋子',
+    '技能1', '技能2', '爆裂技能', '造型編號',
+    ...PARTS.flatMap(([, part]) => [1, 2, 3].map((n) => part + '詞條' + n)),
+  ];
+
+  // name_code -> 中文名，來自 data/nikke_names.json（193 筆，
+  // 已排除「_說明」與範例列），以 "code:名稱|code:名稱" 緊湊內嵌。
+  const NAME_MAP_COMPACT = '5185:瑪麗安：女王|5129:拉毗：小紅帽|5066:海倫|5172:敏特|5145:桃樂絲：機緣巧遇|5170:尼恩：透視之眼|5105:紅蓮：暗影|5156:莉貝雷利奧|5135:布蕾德|5088:茨瓦伊|1021:牡丹|5161:白雪公主：重型武裝|5007:普麗瓦蒂|5175:灰姑娘：琉璃波光|5004:愛麗絲|5101:小紅帽|5099:娜嘉|5081:托比|5131:安克：天真的女僕|5169:阿妮斯：超級巨星|5065:皇冠|5011:麗塔|5138:米哈拉：羈絆鎖鏈|5124:灰姑娘|5137:小美人魚|5024:德雷克|5113:索達：閃亮兔女郎|5155:娜由塔|5130:馬斯特：浪漫的女僕|5008:布蘭兒|5043:諾雅|5049:露姬|5097:阿妮斯：閃耀夏日|5077:愛因|5173:普莉卡|5143:蕾雯|5189:布蕾德：聖誕蛋糕|5100:蒂亞|5163:薇爾維特|5176:瑪律恰那：海洋進修|5151:愛德：特務兔女郎|5182:吉爾提：神力兔女郎|5186:紅蓮：弒神|5021:桑迪|5017:米蘭達|5121:坎西：逃生女王|5110:D：殺手妻子|5152:艾達|5126:芙羅拉|1010:拉普拉斯|5122:潘托姆|5045:羅珊娜|5075:沃綸姆|5139:莫莉|5003:艾可希雅|5010:普琳瑪|5098:海倫：海藍寶石|5159:迪塞爾：冬日甜心|5125:格拉維|5009:諾亞爾|5106:普麗瓦蒂：不友善的女僕|5187:長髮公主：聖域|5012:白雪公主|5180:雪子|1022:毒蛇|5016:波莉|5002:舒格|5014:尤莉亞|5040:長髮公主|5127:梅登：冰玫瑰|5136:克勞斯特|5079:馬斯特|5142:伊芙|5033:魯德米拉|5154:德爾塔：怪盜忍者|5036:朵拉|5051:索達|5025:克拉烏|5018:布麗德|5167:阿爾卡娜：命運伴侶|5179:QUEEN（真）|5001:麥斯威爾|5048:瑪律恰那|5032:梅登|5034:露菲|5112:特羅尼|5070:阿莉亞|5102:白雪公主：純真年代|5030:艾德米|5055:吉爾提|5094:2B|5150:米爾克：花漾兔女郎|1012:櫻花|5174:方舟黑色遊俠|5006:尤妮|5168:白鶴|5149:銀華：戰術升級|5041:紅蓮|5054:諾伊斯|5074:餅乾|5144:索拉|5027:佩珀|5107:艾瑪：戰術升級|5147:伊萊格|3004:魯瑪妮|5020:迪塞爾|5117:櫻花：夏日綻放|1019:瑪娜|5153:吉兒|5095:A2|5146:伊萊格：BOOM與驚嚇|5164:千束|5082:基里|5134:特蕾娜|5023:銀華|5005:艾瑪|5162:蕾貝兒|1020:貝伊|5111:豺狼|5038:艾菲涅爾|5068:尼羅|5019:索林|5085:阿爾卡娜|5140:安妮：奇蹟仙女|5160:布麗德：靜默軌道|5078:坎西|5029:尤爾夏|5165:瀧奈|5114:愛麗絲：仙境兔女郎|5061:桃樂絲|5059:露菲：冬日購物狂|5087:森|5157:鐘鳴|5037:諾薇兒|5013:伊莎貝爾|5123:長髮公主：純潔恩典|5028:米爾克|5115:克雷伊|5042:哈蘭|5056:尼希利斯塔|5044:神罰|5069:萊伊|5039:富克旺|5128:吉蘿婷：寒冬殺手|5141:K|5031:吉蘿婷|5046:愛德|5092:萊昂納|5171:阿維斯塔|5071:尼恩：藍色海洋|5116:羅珊娜：高雅海洋|5035:楊|5026:梅里|5064:梅里：海灣女神|5158:索林：霜雪車票|5148:貝斯蒂：戰術升級|5177:拉普拉斯：究極英雄|5183:森：疾速兔女郎|5103:魯德米拉：冬日之主|5015:西格娜|5104:米卡：雪地夥伴|5022:貝斯蒂|5050:可可|1007:E.H.|5166:D|5184:貝洛塔：南瓜女巫|5190:基里：眼花魯道夫|5053:吉洛|3006:米哈拉|3018:胡桃|3017:克蕾兒|5096:帕斯卡|3016:百合|3009:N102|3011:尼夫|3003:德爾塔|3007:貝洛塔|3008:米卡|3002:尼恩|3001:拉毗|5063:安克|3005:阿妮斯|3010:艾瑟兒|3019:埃癸斯|1013:士兵E.G.|1016:產品12|1023:iDoll太陽|1024:產品23|1017:iDoll花|1014:士兵F.A.|1018:iDoll海|1025:士兵O.W.|1015:產品08';
+  const NAME_MAP = {};
+  for (const pair of NAME_MAP_COMPACT.split('|')) {
+    const idx = pair.indexOf(':');
+    if (idx > 0) NAME_MAP[pair.slice(0, idx)] = pair.slice(idx + 1);
+  }
+
+  // ---------- 純函式（與 Python transform 對齊） ----------
+
+  function toInt(value) {
+    const n = parseInt(value, 10);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function checkApiResult(response, label) {
+    if (!response || typeof response !== 'object' || Array.isArray(response)) {
+      throw new Error(label + ' 回傳格式不是 JSON 物件');
+    }
+    if ('code' in response && String(response.code) !== '0') {
+      throw new Error(label + ' API code 非 0：' + response.code +
+        '；message=' + (response.message || response.msg || ''));
+    }
+    if (!('code' in response)) {
+      throw new Error(label + ' API 回應缺少 code 欄位，為安全起見停止更新。');
+    }
+    const data = response.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error(label + ' API 的 data 欄位不是 JSON 物件');
+    }
+    return data;
+  }
+
+  // 裝備：tid=0 寫「無」；tier>=10 改造裝寫 Lv.0~Lv.5；其餘企業裝寫「穿戴」。
+  // 注意 corporation_type 對部分角色（如朝聖者、改造裝）回 0，
+  // 不能拿來判斷有無裝備，所以完全不看它（與 Python 相同）。
+  function equipmentText(detail, prefix) {
+    const tid = toInt(detail[prefix + '_equip_tid']);
+    const level = toInt(detail[prefix + '_equip_lv']);
+    const tier = toInt(detail[prefix + '_equip_tier']);
+    if (tid === 0) return '無';
+    if (tier >= 10) return 'Lv.' + level;
+    return '穿戴';
+  }
+
+  // 突破：core>=7 寫 MAX；core 1~6 寫 x01~x06；否則依 grade 寫星星。
+  function breakthroughText(char) {
+    const grade = Math.max(0, toInt(char.grade));
+    const core = Math.max(0, toInt(char.core));
+    if (core >= 7) return 'MAX';
+    if (core > 0) return 'x' + String(core).padStart(2, '0');
+    const g = Math.min(grade, 3);
+    return '★'.repeat(g) + '☆'.repeat(3 - g);
+  }
+
+  // 收藏品／珍藏品（寫入 D 欄）：tid 100xxx 為收藏品（尾數 01=R、其餘 SR），
+  // 每 5 級一星；其餘 tid 為專屬珍藏品，lv 0/1/2 對應 1/2/3 星。無則空字串。
+  function favoriteText(detail) {
+    const favTid = toInt(detail.favorite_item_tid);
+    const favLv = toInt(detail.favorite_item_lv);
+    if (!favTid) return '';
+    let kind;
+    if (favTid >= 100000 && favTid < 101000) {
+      kind = favTid % 100 === 1 ? 'R' : 'SR';
+    } else {
+      kind = '珍藏品';
+    }
+    const stars = kind === '珍藏品'
+      ? Math.min(favLv + 1, 3)
+      : Math.min(Math.floor(favLv / 5), 3);
+    const s = Math.max(0, stars);
+    return kind + ' ' + '★'.repeat(s) + '☆'.repeat(3 - s);
+  }
+
+  // 詞條：每部位 option1~3 依原始槽位順序輸出 12 格（頭盔 1-3、
+  // 胸甲 1-3、護臂 1-3、鞋子 1-3），經 state_effects 對照
+  // function_type，每格「名稱 數值%」（數值 = abs(function_value)/100，
+  // 兩位小數），無詞條為空字串。同部位重複名稱各占一格、不互相覆蓋
+  // （舊版依名稱分組會覆蓋）。未知 function_type 保留原始類型名與
+  // 數值，不丟棄，並記錄警告。
+  function getOptionCells(detail, effects, characterName, warnings) {
+    const byId = {};
+    for (const item of effects || []) {
+      if (item && typeof item === 'object' && item.id != null) {
+        byId[String(item.id)] = item;
+      }
+    }
+    const cells = [];
+    for (const [prefix, partName] of PARTS) {
+      for (let index = 1; index <= 3; index++) {
+        const optionId = detail[prefix + '_equip_option' + index + '_id'];
+        if (!optionId) { cells.push(''); continue; }
+        const effect = byId[String(optionId)];
+        if (!effect) {
+          warnings.push('詞條 ID=' + optionId + ' 找不到 state_effects 對照；角色=' +
+            characterName + '、部位=' + partName);
+          cells.push('');
+          continue;
+        }
+        const functionDetails = effect.function_details || [];
+        if (!functionDetails.length) {
+          warnings.push('詞條 ID=' + optionId + ' 沒有 function_details；角色=' +
+            characterName + '、部位=' + partName);
+          cells.push('');
+          continue;
+        }
+        const fd = functionDetails[0] || {};
+        const functionType = String(fd.function_type == null ? '' : fd.function_type).trim();
+        const functionValue = fd.function_value == null ? '' : fd.function_value;
+        const label = OPTION_MAP[functionType];
+        if (!label) {
+          warnings.push('未知 function_type=' + functionType + '、範例數值=' +
+            functionValue + '；角色=' + characterName + '、部位=' + partName);
+        }
+        const numeric = parseFloat(functionValue);
+        const valueText = Number.isFinite(numeric)
+          ? (Math.abs(numeric) / 100).toFixed(2)
+          : String(functionValue);
+        const name = label || functionType;
+        cells.push((name ? name + ' ' : '') + valueText + '%');
+      }
+    }
+    return cells;
+  }
+
+  // 從清單頁 DOM 文字解析 (名稱, 等級, 核心)，與 Python
+  // _get_visible_character_names 相同：LV. / 數字 / [核心或 MAX] / 名稱。
+  function parseVisibleCharacters(text) {
+    const lines = String(text || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const result = [];
+    let i = 0;
+    while (i < lines.length) {
+      if (lines[i] === 'LV.' && i + 2 < lines.length && /^\d+$/.test(lines[i + 1])) {
+        const lv = parseInt(lines[i + 1], 10);
+        let j = i + 2;
+        let core = 0;
+        if (lines[j] === 'MAX' || /^\d+$/.test(lines[j])) {
+          core = lines[j] === 'MAX' ? 7 : parseInt(lines[j], 10);
+          j += 1;
+        }
+        if (j < lines.length) result.push({ name: lines[j], lv, core });
+        i = j + 1;
+      } else {
+        i += 1;
+      }
+    }
+    return result;
+  }
+
+  // 畫面清單（戰力降冪）與 API characters 逐列對齊建名稱映射，
+  // 等級與核心序列完全一致才採用，避免錯配（與 Python 相同）。
+  function buildNameMapFromVisible(characters, visible) {
+    const ordered = [...characters].sort(
+      (a, b) => (b.combat || 0) - (a.combat || 0));
+    if (visible.length !== ordered.length) return {};
+    if (!visible.every((v, i) => v.lv === toInt(ordered[i].lv))) return {};
+    if (!visible.every((v, i) => v.core === toInt(ordered[i].core))) return {};
+    const map = {};
+    ordered.forEach((c, i) => { map[String(c.name_code)] = visible[i].name; });
+    return map;
+  }
+
+  // 組出單包資料列（不含表頭）：一名角色一列、24 欄。順序照 API
+  // characters 順序；對照不到中文名的 name_code 略過並回報。
+  function buildPack(characters, details, effects, nameMap) {
+    const map = nameMap || NAME_MAP;
+    const detailByCode = {};
+    for (const item of details || []) {
+      if (item && item.name_code != null) detailByCode[String(item.name_code)] = item;
+    }
+    const rows = [];
+    const warnings = [];
+    const unknownCodes = [];
+
+    for (const char of characters || []) {
+      if (!char || char.name_code == null) continue;
+      const code = String(char.name_code);
+      const characterName = String(map[code] || '').trim();
+      if (!characterName) {
+        unknownCodes.push(code);
+        warnings.push('角色 name_code 對照不到中文名稱：' + code);
+        continue;
+      }
+      const detail = detailByCode[code] || {};
+      const costumeId = toInt(char.costume_id);
+      rows.push([
+        characterName,
+        toInt(char.combat),
+        breakthroughText(char),
+        favoriteText(detail),
+        ...PARTS.map(([prefix]) => equipmentText(detail, prefix)),
+        ...SKILL_FIELDS.map((field) => (detail[field] == null ? '' : detail[field])),
+        costumeId || '',
+        ...getOptionCells(detail, effects, characterName, warnings),
+      ]);
+    }
+    return { rows, warnings, unknownCodes };
+  }
+
+  // 防公式：字串以 + 或 = 開頭時前置單引號（與 Python safe_cell 相同）。
+  function safeCell(value) {
+    if (typeof value === 'string' && (value[0] === '+' || value[0] === '=')) {
+      return "'" + value;
+    }
+    return value;
+  }
+
+  function toTSV(rows) {
+    return rows.map((row) => row.map((cell) => {
+      const text = cell == null ? '' : String(cell);
+      return safeCell(text.replace(/[\t\r\n]+/g, ' '));
+    }).join('\t')).join('\n');
+  }
+
+  // ---------- 身份參數探索（純函式部分） ----------
+
+  const OPEN_ID_KEYS = ['intl_open_id', 'intlOpenId', 'open_id', 'openid', 'openId'];
+  const AREA_ID_KEYS = ['nikke_area_id', 'nikkeAreaId', 'area_id', 'areaId'];
+  const NIKKE_LIST_URL = 'https://www.blablalink.com/shiftypad/nikke-list';
+
+  function isSupportedLocation(loc) {
+    if (!loc) return false;
+    const host = String(loc.hostname || '').toLowerCase();
+    const path = String(loc.pathname || '').toLowerCase();
+    return (host === 'blablalink.com' || host.endsWith('.blablalink.com')) &&
+      (path.startsWith('/shiftypad/') || path.startsWith('/shiftyspad/'));
+  }
+
+  function normalizeIdentityValue(value) {
+    if (value == null) return null;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (typeof value === 'string') {
+      const v = value.trim();
+      if (!v || ['null', 'undefined', 'false'].includes(v.toLowerCase())) return null;
+      return v;
+    }
+    return null;
+  }
+
+  function mergeIdentity(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    return {
+      intl_open_id: a.intl_open_id != null ? a.intl_open_id : b.intl_open_id,
+      nikke_area_id: a.nikke_area_id != null ? a.nikke_area_id : b.nikke_area_id,
+    };
+  }
+
+  function pickIdentity(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    let openId = null;
+    let areaId = null;
+    // 大小寫不敏感比對 key（不同來源可能寫法不同）
+    const byLower = {};
+    for (const key of Object.keys(obj)) byLower[key.toLowerCase()] = obj[key];
+    for (const key of OPEN_ID_KEYS) {
+      const v = normalizeIdentityValue(byLower[key.toLowerCase()]);
+      if (v != null) { openId = v; break; }
+    }
+    for (const key of AREA_ID_KEYS) {
+      const v = normalizeIdentityValue(byLower[key.toLowerCase()]);
+      if (v != null) { areaId = v; break; }
+    }
+    if (openId == null && areaId == null) return null;
+    return { intl_open_id: openId, nikke_area_id: areaId };
+  }
+
+  function isCompleteIdentity(identity) {
+    return !!(identity && normalizeIdentityValue(identity.intl_open_id) != null &&
+      normalizeIdentityValue(identity.nikke_area_id) != null);
+  }
+
+  // 從原始文字（storage 值、cookie、內嵌 JSON、請求 body）以 regex 找身份參數。
+  // 處理跳脫引號（zustand persist 常把 JSON 再 stringify 一層）與 &quot;。
+  function extractIdentityFromText(text) {
+    if (!text || typeof text !== 'string') return null;
+    const cleaned = text.replace(/\\"/g, '"').replace(/&quot;/g, '"');
+    const grab = (keys) => {
+      for (const key of keys) {
+        const re = new RegExp('["\']?' + key +
+          '["\']?\\s*[:=]\\s*("[^"]*"|\'[^\']*\'|-?\\d+|[A-Za-z0-9._~%+-]+)', 'i');
+        const m = cleaned.match(re);
+        if (m) {
+          const raw = m[1];
+          if (raw[0] === '"' || raw[0] === "'") {
+            const v = normalizeIdentityValue(raw.slice(1, -1));
+            if (v != null) return v;
+          } else if (/^-?\d+$/.test(raw)) {
+            return parseInt(raw, 10);
+          } else {
+            const v = normalizeIdentityValue(raw);
+            if (v != null) return v;
+          }
+        }
+      }
+      return null;
+    };
+    const openId = grab(OPEN_ID_KEYS);
+    const areaId = grab(AREA_ID_KEYS);
+    if (openId == null && areaId == null) return null;
+    return { intl_open_id: openId, nikke_area_id: areaId };
+  }
+
+  // 遞迴在任意值裡找身份參數：物件、陣列、JSON 字串（可多層巢狀）、
+  // URL 編碼字串、key 本身就是 intl_open_id 而值是純量等情況都處理。
+  // 找到部分候選不提早回傳，繼續找完整的（舊版 bug：第一個部分候選
+  // 會擋住後面完整的）。
+  function findIdentityInValue(value, depth) {
+    const d = depth || 0;
+    if (value == null || d > 8) return null;
+    if (typeof value === 'string') {
+      const text = value.trim();
+      if (!text) return null;
+      let best = extractIdentityFromText(text);
+      if (isCompleteIdentity(best)) return best;
+      const candidates = [text];
+      try {
+        const decoded = decodeURIComponent(text);
+        if (decoded !== text) candidates.push(decoded);
+      } catch (e) { /* 不是合法 URL 編碼 */ }
+      for (const candidate of candidates) {
+        if (/^[{[]/.test(candidate.trim())) {
+          try {
+            const parsed = JSON.parse(candidate);
+            if (parsed !== value) {
+              best = mergeIdentity(best, findIdentityInValue(parsed, d + 1));
+              if (isCompleteIdentity(best)) return best;
+            }
+          } catch (e) { /* 非 JSON，regex 結果已在 best */ }
+        }
+      }
+      return best;
+    }
+    if (typeof value !== 'object') return null;
+    let best = pickIdentity(value);
+    if (isCompleteIdentity(best)) return best;
+    const entries = Array.isArray(value)
+      ? value.map((v, i) => [String(i), v])
+      : Object.entries(value);
+    for (const [key, child] of entries) {
+      // key 本身是身份欄位名、值是純量（storage key=value 形式）
+      const fromKey = pickIdentity({ [key]: child });
+      best = mergeIdentity(best, fromKey);
+      if (isCompleteIdentity(best)) return best;
+      if (child && typeof child === 'object') {
+        best = mergeIdentity(best, findIdentityInValue(child, d + 1));
+      } else if (typeof child === 'string' && child.length > 2) {
+        best = mergeIdentity(best, findIdentityInValue(child, d + 1));
+      }
+      if (isCompleteIdentity(best)) return best;
+    }
+    return best;
+  }
+
+  // ---------- 身份候選欄位（不同欄位名版本） ----------
+  // 2026-12-27 實測：storage 有 lip-user-info / logined_account_cache_key /
+  // intl_ubid / __ss_storage_ls_cache_login_meta__，但掃不到
+  // intl_open_id / nikke_area_id 本名。身份值很可能藏在這些 key 的
+  // 巢狀 JSON 裡、欄位名不同，所以遞迴收集候選欄位再逐一以
+  // GetUserCharacters（唯讀）驗證。診斷只顯示欄位名，不顯示值。
+  const OPEN_CANDIDATE_RE =
+    /(intl[_-]?open[_-]?id|open[_-]?id|intl[_-]?ubid|ubid|uid|user[_-]?id|player[_-]?id|role[_-]?id|account)/i;
+  const AREA_CANDIDATE_RE = /(nikke[_-]?area|area|region|server|zone)/i;
+  const CANDIDATE_EXCLUDE_RE =
+    /(token|password|passwd|secret|email|avatar|nickname|user[_-]?name|lang|language|game[_-]?id|hint)/i;
+
+  function openFieldRank(field) {
+    const f = String(field).toLowerCase();
+    if (/intl[_-]?open[_-]?id/.test(f)) return 0;
+    if (/intl[_-]?ubid/.test(f)) return 1;
+    if (/open[_-]?id/.test(f)) return 2;
+    if (/ubid/.test(f)) return 3;
+    if (/uid/.test(f)) return 4;
+    if (/user[_-]?id/.test(f)) return 5;
+    if (/(player|role)[_-]?id/.test(f)) return 6;
+    return 7; // account 類
+  }
+
+  function areaFieldRank(field) {
+    const f = String(field).toLowerCase();
+    if (/nikke[_-]?area/.test(f)) return 0;
+    if (/area[_-]?id/.test(f)) return 1;
+    if (/area/.test(f)) return 2;
+    if (/region/.test(f)) return 3;
+    if (/server/.test(f)) return 4;
+    return 5; // zone
+  }
+
+  // open id 形狀：夠長、無空白、不是 URL/email/小整數。
+  function validOpenValue(value) {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) && Math.abs(value) >= 1000000;
+    }
+    if (typeof value !== 'string') return false;
+    const v = value.trim();
+    if (v.length < 6 || v.length > 160) return false;
+    if (/\s/.test(v) || v.includes('@') || /^(https?:)?\/\//i.test(v)) return false;
+    if (/^\d+$/.test(v)) return v.length >= 7; // 純數字要夠長才像 id
+    return /^[A-Za-z0-9._~%+\-/=:]+$/.test(v);
+  }
+
+  // area id 形狀：小整數，或 TW/HK/MC/global 這類短字串。
+  function validAreaValue(value) {
+    if (typeof value === 'number') {
+      return Number.isInteger(value) && value >= 0 && value <= 999;
+    }
+    if (typeof value !== 'string') return false;
+    const v = value.trim();
+    if (/^\d{1,3}$/.test(v)) return true;
+    return /^[A-Za-z]{2,12}([_-][A-Za-z]{2,12})?$/.test(v);
+  }
+
+  function emptyCandidates() {
+    return { openIds: [], areaIds: [], fieldNames: [] };
+  }
+
+  function addCandidate(list, field, value, rank) {
+    const key = String(value);
+    if (list.some((c) => String(c.value) === key)) return;
+    list.push({ field: String(field), value, rank });
+  }
+
+  // 遞迴收集候選：物件/陣列/JSON 字串（多層）/storage key=value 都處理。
+  function collectIdentityCandidates(value, depth, out) {
+    const result = out || emptyCandidates();
+    const d = depth || 0;
+    if (value == null || d > 8) return result;
+    if (typeof value === 'string') {
+      const text = value.trim();
+      if (!text || text.length > 2000000) return result;
+      const candidates = [text];
+      try {
+        const decoded = decodeURIComponent(text);
+        if (decoded !== text) candidates.push(decoded);
+      } catch (e) { /* 非 URL 編碼 */ }
+      for (const candidate of candidates) {
+        if (/^[{[]/.test(candidate.trim())) {
+          try {
+            collectIdentityCandidates(JSON.parse(candidate), d + 1, result);
+          } catch (e) { /* 非 JSON 就不硬解析 */ }
+        }
+      }
+      return result;
+    }
+    if (typeof value !== 'object') return result;
+    const entries = Array.isArray(value)
+      ? value.map((v, i) => [String(i), v])
+      : Object.entries(value);
+    for (const [key, child] of entries) {
+      const scalar = child == null ||
+        ['string', 'number'].includes(typeof child);
+      if (scalar && !CANDIDATE_EXCLUDE_RE.test(key)) {
+        if (OPEN_CANDIDATE_RE.test(key) && validOpenValue(child)) {
+          addCandidate(result.openIds, key, child, openFieldRank(key));
+          if (!result.fieldNames.includes(key)) result.fieldNames.push(key);
+        } else if (AREA_CANDIDATE_RE.test(key) && validAreaValue(child)) {
+          addCandidate(result.areaIds, key, child, areaFieldRank(key));
+          if (!result.fieldNames.includes(key)) result.fieldNames.push(key);
+        }
+      }
+      if (child && typeof child === 'object') {
+        collectIdentityCandidates(child, d + 1, result);
+      } else if (typeof child === 'string' && child.length > 2) {
+        collectIdentityCandidates(child, d + 1, result);
+      }
+    }
+    result.openIds.sort((a, b) => a.rank - b.rank);
+    result.areaIds.sort((a, b) => a.rank - b.rank);
+    return result;
+  }
+
+  function mergeCandidates(target, source) {
+    if (!source) return target;
+    for (const c of source.openIds || []) {
+      addCandidate(target.openIds, c.field, c.value, c.rank);
+    }
+    for (const c of source.areaIds || []) {
+      addCandidate(target.areaIds, c.field, c.value, c.rank);
+    }
+    for (const name of source.fieldNames || []) {
+      if (!target.fieldNames.includes(name)) target.fieldNames.push(name);
+    }
+    target.openIds.sort((a, b) => a.rank - b.rank);
+    target.areaIds.sort((a, b) => a.rank - b.rank);
+    return target;
+  }
+
+  // 組驗證用 payload 清單（唯讀 GetUserCharacters 逐一試）：
+  // 有 area 候選就交叉組合（rank 總和排序、上限 9）；
+  // 沒有 area 候選時，對最像的 open 候選試小整數 area 1–5 與 TW
+  // （Python config 只有地區代碼 TW、無 numeric 對照表，這是文件化
+  // fallback 試序，試錯只會回 param invalid，不改任何資料）。
+  const AREA_FALLBACKS = [1, 2, 3, 4, 5, 'TW'];
+  function buildIdentityAttempts(candidates) {
+    const opens = (candidates && candidates.openIds) || [];
+    const areas = (candidates && candidates.areaIds) || [];
+    const attempts = [];
+    const seen = new Set();
+    const push = (openId, areaId) => {
+      const payload = { intl_open_id: openId, nikke_area_id: areaId };
+      const key = JSON.stringify(payload);
+      if (!seen.has(key)) { seen.add(key); attempts.push(payload); }
+    };
+    if (opens.length && areas.length) {
+      const combos = [];
+      for (const o of opens.slice(0, 3)) {
+        for (const a of areas.slice(0, 3)) {
+          combos.push({ o, a, score: o.rank + a.rank });
+        }
+      }
+      combos.sort((x, y) => x.score - y.score);
+      for (const { o, a } of combos.slice(0, 9)) push(o.value, a.value);
+    } else if (opens.length) {
+      for (const area of AREA_FALLBACKS) push(opens[0].value, area);
+      if (opens[1]) {
+        for (const area of AREA_FALLBACKS.slice(0, 3)) push(opens[1].value, area);
+      }
+    }
+    return attempts;
+  }
+
+  // API POST（與 Python browser_post 相同）：JSON body、credentials include。
+  // 抽成 makeApiPost 供測試注入假 fetch；瀏覽器版綁 nativeFetch，
+  // 避免被自己的 hook 計數/攔截。
+  function makeApiPost(fetchFn) {
+    return async function apiPost(url, payload, label) {
+      const response = await fetchFn(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+      });
+      if (response.status === 401 || response.status === 403) {
+        const err = new Error(label + ' HTTP ' + response.status +
+          '，登入 Session 失效或權限不足；停止更新。');
+        err.authError = true;
+        throw err;
+      }
+      const text = await response.text();
+      let body;
+      try { body = JSON.parse(text); } catch (e) {
+        throw new Error(label + ' API 非 JSON：' + text.slice(0, 300));
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(label + ' HTTP 狀態異常：' + response.status +
+          '；message=' + (body.message || body.msg || ''));
+      }
+      return checkApiResult(body, label);
+    };
+  }
+
+  // 解析請求 body 的各種型別（fetch/XHR/axios 都可能）：
+  // string（JSON 或 urlencoded）、URLSearchParams、FormData、
+  // ArrayBuffer/TypedArray、純物件。Blob 需 async 版。
+  function parseRequestBody(body) {
+    if (body == null) return null;
+    if (typeof body === 'string') return findIdentityInValue(body);
+    if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+      return pickIdentity(Object.fromEntries(body.entries()));
+    }
+    if (typeof FormData !== 'undefined' && body instanceof FormData) {
+      const obj = {};
+      for (const [k, v] of body.entries()) if (typeof v === 'string') obj[k] = v;
+      return pickIdentity(obj);
+    }
+    if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+      try {
+        const text = new TextDecoder().decode(body);
+        return findIdentityInValue(text);
+      } catch (e) { return null; }
+    }
+    if (typeof body === 'object') return findIdentityInValue(body);
+    return null;
+  }
+
+  async function parseRequestBodyAsync(body) {
+    if (typeof Blob !== 'undefined' && body instanceof Blob) {
+      try { return findIdentityInValue(await body.text()); } catch (e) { return null; }
+    }
+    return parseRequestBody(body);
+  }
+
+  function bodyTypeName(body) {
+    if (body == null) return 'null';
+    if (typeof body === 'string') return 'string';
+    if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+      return 'URLSearchParams';
+    }
+    if (typeof FormData !== 'undefined' && body instanceof FormData) return 'FormData';
+    if (typeof Blob !== 'undefined' && body instanceof Blob) return 'Blob';
+    if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return 'ArrayBuffer';
+    return typeof body;
+  }
+
+  // 暴露純函式供 node 測試（及除錯）；不含任何身份資料。
+  const api = {
+    NAME_MAP,
+    PACK_HEADERS,
+    checkApiResult,
+    equipmentText,
+    breakthroughText,
+    favoriteText,
+    getOptionCells,
+    parseVisibleCharacters,
+    buildNameMapFromVisible,
+    buildPack,
+    safeCell,
+    toTSV,
+    findIdentityInValue,
+    extractIdentityFromText,
+    isCompleteIdentity,
+    pickIdentity,
+    parseRequestBody,
+    parseRequestBodyAsync,
+    bodyTypeName,
+    collectIdentityCandidates,
+    mergeCandidates,
+    buildIdentityAttempts,
+    validOpenValue,
+    validAreaValue,
+    makeApiPost,
+    isSupportedLocation,
+    NIKKE_LIST_URL,
+  };
+  if (typeof window !== 'undefined') window.__GSB_NIKKE__ = api;
+  if (globalThis.__GSB_TEST__) return;
+
+  // ---------- 以下為瀏覽器執行部分 ----------
+
+  const state = {
+    cancelled: false,
+    restoreHooks: null,
+    packTSV: '',
+    capturedIdentity: null,
+    candidates: emptyCandidates(),
+    identityWaiters: [],
+    // 診斷資訊（只記 key 名稱與計數，絕不顯示身份參數的值）
+    diag: {
+      storageKeys: [], cookieNames: [], idbNames: [], sources: [],
+      hookInstalled: false, apiSeen: 0, charSeen: 0, bodyTypes: [],
+      autoClicks: [], candidateFields: [],
+    },
+  };
+  const nativeFetch = window.fetch.bind(window);
+  const apiPost = makeApiPost(nativeFetch);
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  // 面板 UI
+  const panel = document.createElement('div');
+  panel.id = 'gsb-nikke-panel';
+  panel.style.cssText = [
+    'position:fixed', 'top:16px', 'right:16px', 'z-index:2147483647',
+    'width:min(92vw,420px)', 'max-height:88vh', 'overflow:auto',
+    'background:#1f2430', 'color:#f2f4f8', 'border:1px solid #4a5468',
+    'border-radius:12px', 'padding:16px', 'font:14px/1.6 system-ui,sans-serif',
+    'box-shadow:0 8px 32px rgba(0,0,0,.45)',
+  ].join(';');
+  panel.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center">' +
+    '<strong style="font-size:16px">妮姬同步（BlaBlaLink）</strong>' +
+    '<button id="gsb-close" style="background:none;border:none;color:#f2f4f8;' +
+    'font-size:18px;cursor:pointer" aria-label="關閉">✕</button></div>' +
+    '<div id="gsb-status" style="margin:10px 0;white-space:pre-wrap">準備中…</div>' +
+    '<div id="gsb-goto" style="margin:8px 0"></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+    '<button id="gsb-copy-all" disabled>複製全部</button></div>' +
+    '<div style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
+    '複製後貼到試算表「資料」分頁的 <b>A1</b>（含表頭）。' +
+    '單包 A:X 共 24 欄，一名角色一列，含戰力／突破／收藏品／裝備／' +
+    '技能／造型編號與 12 欄詞條。本程式只讀取資料，不會更改任何設定。</div>' +
+    '<div id="gsb-warnings" style="margin-top:10px;color:#ffd479;' +
+    'font-size:13px;white-space:pre-wrap"></div>' +
+    '<div id="gsb-diag" style="margin-top:10px;color:#8b94a7;' +
+    'font-size:12px;white-space:pre-wrap;word-break:break-all"></div>';
+  document.body.appendChild(panel);
+
+  const statusEl = panel.querySelector('#gsb-status');
+  const warningsEl = panel.querySelector('#gsb-warnings');
+  const btnCopyAll = panel.querySelector('#gsb-copy-all');
+  btnCopyAll.style.cssText = 'background:#3b82f6;color:#fff;border:none;' +
+    'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px';
+  panel.querySelector('#gsb-close').addEventListener('click', () => {
+    state.cancelled = true;
+    if (state.restoreHooks) state.restoreHooks();
+    panel.remove();
+  });
+
+  function setStatus(text) { statusEl.textContent = text; }
+  function showGotoLink(label) {
+    const box = panel.querySelector('#gsb-goto');
+    box.innerHTML = '';
+    const a = document.createElement('a');
+    a.href = NIKKE_LIST_URL;
+    a.textContent = label || '前往 Shifty Pad 網站';
+    a.style.cssText = 'display:inline-block;background:#3b82f6;color:#fff;' +
+      'text-decoration:none;border-radius:8px;padding:8px 14px;font-weight:700';
+    box.appendChild(a);
+    const hint = document.createElement('div');
+    hint.style.cssText = 'margin-top:6px;color:#c6cdd9;font-size:13px';
+    hint.textContent = '到妮姬清單頁登入、看得到角色後，再按一次書籤。';
+    box.appendChild(hint);
+  }
+  function renderDiag() {
+    const d = state.diag;
+    const el = panel.querySelector('#gsb-diag');
+    if (!el) return;
+    el.textContent = '診斷（不含身份值）：hook=' + (d.hookInstalled ? '已安裝' : '未安裝') +
+      '；頁面 API 請求=' + d.apiSeen + '；角色清單請求=' + d.charSeen +
+      '；body 型別=' + (d.bodyTypes.join(',') || '無') +
+      '；自動點擊=' + (d.autoClicks.join(',') || '無') + '\n' +
+      '候選欄位=' + (d.candidateFields.join(',') || '無') + '\n' +
+      'storage keys=' + (d.storageKeys.join(',') || '無') + '\n' +
+      'cookie 名稱=' + (d.cookieNames.join(',') || '無') +
+      (d.idbNames.length ? '\nIndexedDB=' + d.idbNames.join(',') : '') +
+      (d.sources.length ? '\n掃描來源=' + d.sources.join(',') : '');
+  }
+  function setWarnings(lines) {
+    if (!lines.length) { warningsEl.textContent = ''; return; }
+    const shown = lines.slice(0, 20);
+    warningsEl.textContent = '提醒：\n' + shown.join('\n') +
+      (lines.length > shown.length ? '\n…等共 ' + lines.length + ' 項' : '');
+  }
+
+  async function copyText(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(label + '已複製，請貼到試算表「資料」分頁的 A1。');
+      return;
+    } catch (e) { /* 改用 fallback */ }
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    textarea.remove();
+    setStatus(ok
+      ? label + '已複製，請貼到試算表「資料」分頁的 A1。'
+      : label + '複製失敗，請確認瀏覽器允許剪貼簿權限後再試一次。');
+  }
+  btnCopyAll.addEventListener('click', () => copyText(state.packTSV, '全部資料'));
+
+  function isLoginOrCaptchaPage() {
+    const url = location.href.toLowerCase();
+    if (/\/(login|signin|sign-in)/.test(url) || url.includes('oauth')) return 'login';
+    const text = (document.body.innerText || '').toLowerCase();
+    const captchaMarkers = ['captcha', '滑動', '拼圖', 'security verification',
+      'verify you are human', '拖動滑塊'];
+    if (captchaMarkers.some((m) => text.includes(m)) ||
+        document.querySelector('iframe[src*="captcha"], [class*="captcha"], [id*="captcha"]')) {
+      return 'captcha';
+    }
+    const hasPassword = !!document.querySelector('input[type="password"]');
+    const hasLoginWord = ['sign in', 'log in', '登入', 'login']
+      .some((w) => text.includes(w));
+    if (hasPassword && hasLoginWord) return 'login';
+    return null;
+  }
+
+  // 掃頁面可讀位置找身份參數：storage（key+value 都掃）、cookie、
+  // 內嵌 JSON、window 全域、IndexedDB。診斷只記 key 名稱。
+  async function scanPageForIdentity() {
+    const d = state.diag;
+    let best = null;
+    const consider = (found, source, raw) => {
+      if (raw !== undefined) {
+        mergeCandidates(state.candidates, collectIdentityCandidates(raw));
+        d.candidateFields = state.candidates.fieldNames.slice(0, 40);
+      }
+      if (!found) return false;
+      best = mergeIdentity(best, found);
+      if (!d.sources.includes(source)) d.sources.push(source);
+      return isCompleteIdentity(best);
+    };
+
+    for (const [label, storage] of [['localStorage', localStorage],
+                                    ['sessionStorage', sessionStorage]]) {
+      try {
+        for (let i = 0; i < storage.length; i++) {
+          const key = storage.key(i);
+          if (!key) continue;
+          if (/user|auth|player|nikke|shifty|account|intl|open|area|game|token|login/i
+              .test(key) && d.storageKeys.length < 40) {
+            d.storageKeys.push(label + ':' + key);
+          }
+          const value = storage.getItem(key);
+          // key 本身可能是欄位名、value 是純量；也可能是巢狀 JSON 字串
+          if (consider(findIdentityInValue({ [key]: value }), label, { [key]: value })) return best;
+          if (value && consider(findIdentityInValue(value), label, value)) return best;
+        }
+      } catch (e) { /* storage 不可讀就跳過 */ }
+    }
+
+    try {
+      for (const pair of (document.cookie || '').split(';')) {
+        const eq = pair.indexOf('=');
+        if (eq < 0) continue;
+        const name = pair.slice(0, eq).trim();
+        let value = pair.slice(eq + 1).trim();
+        if (name && d.cookieNames.length < 40) d.cookieNames.push(name);
+        try { value = decodeURIComponent(value); } catch (e) { /* 原值 */ }
+        if (consider(findIdentityInValue({ [name]: value }), 'cookie', { [name]: value })) return best;
+        if (consider(findIdentityInValue(value), 'cookie', value)) return best;
+      }
+    } catch (e) { /* cookie 不可讀 */ }
+
+    for (const script of document.querySelectorAll(
+        'script[type="application/json"], script#__NEXT_DATA__')) {
+      if (script.textContent && script.textContent.length < 2000000) {
+        if (consider(findIdentityInValue(script.textContent), 'inline-json', script.textContent)) {
+          return best;
+        }
+      }
+    }
+
+    // window 全域：只看名稱像使用者/遊戲狀態的，深度有限、跳過函式
+    try {
+      for (const name of Object.getOwnPropertyNames(window)) {
+        if (!/user|auth|player|nikke|shifty|account|intl|game|store|state/i
+            .test(name)) continue;
+        let value;
+        try { value = window[name]; } catch (e) { continue; }
+        if (!value || typeof value === 'function') continue;
+        if (consider(findIdentityInValue(value), 'window.' + name, value)) return best;
+      }
+    } catch (e) { /* 全域掃描失敗不影響 */ }
+
+    // IndexedDB：列出既有資料庫並唯讀掃描（逾時就放棄）
+    try {
+      if (window.indexedDB && indexedDB.databases) {
+        const scanIdb = async () => {
+          const dbs = await indexedDB.databases();
+          for (const info of dbs || []) {
+            if (!info.name) continue;
+            d.idbNames.push(info.name);
+            const db = await new Promise((resolve) => {
+              const req = indexedDB.open(info.name);
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => resolve(null);
+              req.onblocked = () => resolve(null);
+            });
+            if (!db) continue;
+            for (const storeName of Array.from(db.objectStoreNames || [])) {
+              const rows = await new Promise((resolve) => {
+                try {
+                  const tx = db.transaction(storeName, 'readonly');
+                  const req = tx.objectStore(storeName).getAll();
+                  req.onsuccess = () => resolve(req.result || []);
+                  req.onerror = () => resolve([]);
+                } catch (e) { resolve([]); }
+              });
+              for (const row of rows.slice(0, 200)) {
+                if (consider(findIdentityInValue(row), 'indexedDB', row)) {
+                  db.close();
+                  return best;
+                }
+              }
+            }
+            db.close();
+          }
+          return best;
+        };
+        const raced = await Promise.race([
+          scanIdb(),
+          sleep(2500).then(() => best),
+        ]);
+        if (isCompleteIdentity(raced)) return raced;
+        best = mergeIdentity(best, raced);
+      }
+    } catch (e) { /* IndexedDB 不可用 */ }
+
+    renderDiag();
+    return best;
+  }
+
+  // 一開始就掛 hook（舊版等嘗試失敗才掛，使用者期間的點擊全漏掉）。
+  // 攔所有 api.blablalink.com 的 POST（不只角色清單，其他端點 body
+  // 通常也帶同一組身份參數），body 型別全解析。只留記憶體。
+  function installIdentityHook() {
+    if (state.diag.hookInstalled) return;
+    state.diag.hookInstalled = true;
+    const originalFetch = window.fetch;
+    const originalOpen = XMLHttpRequest.prototype.open;
+    const originalSend = XMLHttpRequest.prototype.send;
+    const originalBeacon = navigator.sendBeacon
+      ? navigator.sendBeacon.bind(navigator) : null;
+
+    function noteIdentity(identity) {
+      if (!isCompleteIdentity(identity) || state.capturedIdentity) return;
+      state.capturedIdentity = {
+        intl_open_id: identity.intl_open_id,
+        nikke_area_id: identity.nikke_area_id,
+      };
+      const waiters = state.identityWaiters.splice(0);
+      for (const resolve of waiters) resolve(state.capturedIdentity);
+    }
+
+    function inspect(url, method, body) {
+      try {
+        const u = String(url || '').toLowerCase();
+        if (!u.includes('api.blablalink.com') &&
+            !u.includes('/api/game/proxy/')) return;
+        if (String(method || 'GET').toUpperCase() !== 'POST') return;
+        state.diag.apiSeen += 1;
+        if (u.includes('getusercharacters') ||
+            u.includes('getusercharacterdetails')) {
+          state.diag.charSeen += 1;
+        }
+        const type = bodyTypeName(body);
+        if (!state.diag.bodyTypes.includes(type)) state.diag.bodyTypes.push(type);
+        renderDiag();
+        // 任何 api POST 的 body 都收集候選欄位（不只角色清單）；
+        // 候選池湊齊 open+area 就先組最佳組合繼續，驗證失敗會再退回等待。
+        (async () => {
+          let raw = body;
+          if (typeof Blob !== 'undefined' && body instanceof Blob) {
+            raw = await body.text();
+          } else if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+            raw = new TextDecoder().decode(body);
+          } else if (typeof URLSearchParams !== 'undefined' &&
+                     body instanceof URLSearchParams) {
+            raw = Object.fromEntries(body.entries());
+          } else if (typeof FormData !== 'undefined' && body instanceof FormData) {
+            raw = {};
+            for (const [k, v] of body.entries()) {
+              if (typeof v === 'string') raw[k] = v;
+            }
+          }
+          mergeCandidates(state.candidates, collectIdentityCandidates(raw));
+          state.diag.candidateFields =
+            state.candidates.fieldNames.slice(0, 40);
+          renderDiag();
+          const exact = await parseRequestBodyAsync(body);
+          if (isCompleteIdentity(exact)) { noteIdentity(exact); return; }
+          const attempts = buildIdentityAttempts(state.candidates);
+          if (attempts.length && state.candidates.areaIds.length) {
+            noteIdentity(attempts[0]);
+          }
+        })().catch(() => {});
+      } catch (e) { /* hook 失敗不影響頁面原請求 */ }
+    }
+
+    window.fetch = function (input, init) {
+      try {
+        const url = typeof input === 'string' ? input : (input && input.url);
+        const method = (init && init.method) ||
+          (input && typeof input === 'object' && input.method) || 'GET';
+        if (init && init.body != null) {
+          inspect(url, method, init.body);
+        } else if (input && typeof input === 'object' &&
+                   typeof input.clone === 'function') {
+          input.clone().text()
+            .then((t) => inspect(url, method, t)).catch(() => {});
+        } else {
+          inspect(url, method, null);
+        }
+      } catch (e) { /* 不影響原請求 */ }
+      return originalFetch.apply(this, arguments);
+    };
+
+    XMLHttpRequest.prototype.open = function (method, url) {
+      this.__gsbMethod = method;
+      this.__gsbUrl = url;
+      return originalOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function (body) {
+      inspect(this.__gsbUrl, this.__gsbMethod, body);
+      return originalSend.apply(this, arguments);
+    };
+
+    if (originalBeacon) {
+      navigator.sendBeacon = function (url, data) {
+        inspect(url, 'POST', data);
+        return originalBeacon(url, data);
+      };
+    }
+
+    state.restoreHooks = function restoreAndCancel() {
+      window.fetch = originalFetch;
+      XMLHttpRequest.prototype.open = originalOpen;
+      XMLHttpRequest.prototype.send = originalSend;
+      if (originalBeacon) navigator.sendBeacon = originalBeacon;
+      state.diag.hookInstalled = false;
+      const waiters = state.identityWaiters.splice(0);
+      for (const resolve of waiters) resolve(null);
+    };
+    renderDiag();
+  }
+
+  function waitForCapturedIdentity(timeoutMs) {
+    if (state.capturedIdentity) return Promise.resolve(state.capturedIdentity);
+    return new Promise((resolve) => {
+      let timer = null;
+      const waiter = (identity) => {
+        if (timer) clearTimeout(timer);
+        resolve(identity);
+      };
+      state.identityWaiters.push(waiter);
+      if (timeoutMs) {
+        timer = setTimeout(() => {
+          const idx = state.identityWaiters.indexOf(waiter);
+          if (idx >= 0) state.identityWaiters.splice(idx, 1);
+          resolve(state.capturedIdentity);
+        }, timeoutMs);
+      }
+    });
+  }
+
+  // 程式化觸發清單重抓（唯讀操作）：先點重新整理圖示（篩選列 III 右邊
+  // 的循環箭頭），再切換篩選 I → ALL。2026-12-27 實測自動點擊=無：
+  // 篩選列元素不是 button/btn/icon class，所以改掃全部元素、
+  // 以精確文字與幾何位置找最小的可見元素。
+  function visibleRect(el) {
+    try {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return null;
+      return r;
+    } catch (e) { return null; }
+  }
+
+  function findByExactText(text) {
+    let bestEl = null;
+    let bestArea = Infinity;
+    for (const el of document.querySelectorAll('body *')) {
+      if (panel.contains(el)) continue;
+      if ((el.textContent || '').trim() !== text) continue;
+      const r = visibleRect(el);
+      if (!r) continue;
+      const area = r.width * r.height;
+      if (area < bestArea) { bestArea = area; bestEl = el; }
+    }
+    return bestEl;
+  }
+
+  function findRefreshIcon() {
+    // 1) aria/title/class 有 refresh 語意者（掃全部元素）
+    for (const el of document.querySelectorAll('body *')) {
+      if (panel.contains(el)) continue;
+      const hint = ((el.getAttribute && (el.getAttribute('aria-label') || '')) +
+        ' ' + (el.title || '') + ' ' +
+        (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+      if (/refresh|reload|重新整理|刷新/.test(hint) && visibleRect(el)) return el;
+    }
+    // 2) 幾何：篩選列 ALL/III 同一列、III 右邊第一個含 svg/img 的小元素
+    const allBtn = findByExactText('ALL');
+    const iiiBtn = findByExactText('III');
+    const anchor = iiiBtn || allBtn;
+    if (!anchor) return null;
+    const ar = visibleRect(anchor);
+    if (!ar) return null;
+    let bestEl = null;
+    let bestScore = Infinity;
+    for (const el of document.querySelectorAll('body *')) {
+      if (panel.contains(el) || el === anchor) continue;
+      if (!el.querySelector || !el.querySelector('svg, img')) continue;
+      const r = visibleRect(el);
+      if (!r || r.width > 80 || r.height > 80) continue;
+      if (Math.abs((r.top + r.bottom) / 2 - (ar.top + ar.bottom) / 2) > 40) continue;
+      if (r.left < ar.right - 4) continue;
+      const score = (r.left - ar.right) + r.width * r.height / 1000;
+      if (score < bestScore) { bestScore = score; bestEl = el; }
+    }
+    return bestEl;
+  }
+
+  function clickEl(el, label) {
+    if (!el) {
+      state.diag.autoClicks.push(label + '-not-found');
+      renderDiag();
+      return false;
+    }
+    try {
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+        el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      }
+      el.click();
+      state.diag.autoClicks.push(label);
+      renderDiag();
+      return true;
+    } catch (e) {
+      state.diag.autoClicks.push(label + '-error');
+      renderDiag();
+      return false;
+    }
+  }
+
+  async function autoTriggerRefetch() {
+    if (clickEl(findRefreshIcon(), 'refresh')) {
+      const hit = await waitForCapturedIdentity(3500);
+      if (hit) return hit;
+    }
+    const btnI = findByExactText('I');
+    const btnAll = findByExactText('ALL');
+    if (btnI && btnAll && clickEl(btnI, 'filter-I')) {
+      await sleep(800);
+      clickEl(btnAll, 'filter-ALL');
+      const hit = await waitForCapturedIdentity(3500);
+      if (hit) return hit;
+    } else if (!btnI || !btnAll) {
+      state.diag.autoClicks.push('filter-not-found');
+      renderDiag();
+    }
+    return state.capturedIdentity;
+  }
+
+  async function fetchCharacters() {
+    installIdentityHook();
+    const scanned = await scanPageForIdentity();
+    renderDiag();
+
+    // 驗證清單：hook 擷取的完整身份 → 掃描到的完整身份 →
+    // 候選欄位組合（open/area 不同欄位名）逐一唯讀驗證。
+    const payloads = [];
+    const seenPayload = new Set();
+    const addPayload = (payload) => {
+      if (!payload) return;
+      const key = JSON.stringify(payload);
+      if (!seenPayload.has(key)) { seenPayload.add(key); payloads.push(payload); }
+    };
+    if (state.capturedIdentity) addPayload(state.capturedIdentity);
+    if (isCompleteIdentity(scanned)) {
+      addPayload({
+        intl_open_id: scanned.intl_open_id,
+        nikke_area_id: scanned.nikke_area_id,
+      });
+    }
+    for (const payload of buildIdentityAttempts(state.candidates)) {
+      addPayload(payload);
+    }
+
+    let lastError = null;
+    for (let i = 0; i < payloads.length; i++) {
+      if (state.cancelled) throw new Error('已取消。');
+      if (i > 0) await sleep(REQUEST_INTERVAL_MS);
+      setStatus('嘗試以候選身份參數抓取角色清單中…（' +
+        (i + 1) + '/' + payloads.length + '）');
+      try {
+        const data = await apiPost(CHARACTERS_URL, payloads[i],
+          'GetUserCharacters');
+        return { data, identity: payloads[i] };
+      } catch (err) {
+        if (err.authError) throw err;
+        lastError = err;
+      }
+    }
+    // 候選組合驗證失敗時，清掉 hook 先組的身份，之後等待新的擷取
+    state.capturedIdentity = null;
+
+    // 自動觸發頁面重抓清單，hook 擷取身份參數
+    setStatus('還沒取得玩家身份參數，正在自動觸發清單重新載入…');
+    const auto = await autoTriggerRefetch();
+    if (auto) {
+      setStatus('已取得身份參數，抓取角色清單中…');
+      try {
+        const data = await apiPost(CHARACTERS_URL, auto, 'GetUserCharacters');
+        return { data, identity: auto };
+      } catch (err) {
+        if (err.authError) throw err;
+        lastError = err;
+        state.capturedIdentity = null;
+      }
+    }
+    if (state.cancelled) throw new Error('已取消。');
+
+    // 手動觸發等待（最多三輪：擷取到的組合驗證失敗就再等下一次）
+    for (let round = 0; round < 3; round++) {
+      setStatus('還沒取得玩家身份參數（intl_open_id / nikke_area_id）。\n' +
+        '請依序試（不要重新整理頁面，重新整理會清掉本程式）：\n' +
+        '1. 點篩選列「III」右邊的循環箭頭（重新整理圖示）\n' +
+        '2. 點任一妮姬卡片進詳情，再點左上「<」回清單\n' +
+        '3. 點左下房子圖示回首頁，再進「妮姬圖鑑」清單\n' +
+        '偵測到頁面請求後會自動繼續。' +
+        (lastError ? '\n（上一次嘗試結果：' + lastError.message + '）' : ''));
+      renderDiag();
+      const identity = await waitForCapturedIdentity(0);
+      if (!identity || state.cancelled) throw new Error('已取消等待。');
+      setStatus('已取得身份參數，抓取角色清單中…');
+      try {
+        const data = await apiPost(CHARACTERS_URL, identity,
+          'GetUserCharacters');
+        return { data, identity };
+      } catch (err) {
+        if (err.authError) throw err;
+        lastError = err;
+        state.capturedIdentity = null;
+      }
+    }
+    throw lastError || new Error('無法取得玩家身份參數。');
+  }
+
+  async function run() {
+    if (!isSupportedLocation(location)) {
+      setStatus('這個書籤要在 BlaBlaLink 的 Shifty Pad 妮姬清單頁使用喔。\n' +
+        '目前頁面不對，未送出任何請求。點下面按鈕前往，登入後再按一次書籤。');
+      showGotoLink('前往 Shifty Pad 網站');
+      return;
+    }
+    const gate = isLoginOrCaptchaPage();
+    if (gate === 'captcha') {
+      setStatus('Shifty Pad 出現滑動拼圖／驗證，請先手動完成驗證，' +
+        '回到妮姬清單後再執行一次。本程式不會破解驗證。');
+      showGotoLink('前往 Shifty Pad 網站');
+      return;
+    }
+    if (gate === 'login') {
+      setStatus('尚未登入 BlaBlaLink。請先用 Email／密碼登入' +
+        '（地區選 HK／MC／TW），進入 Shifty Pad 妮姬清單後再執行一次。');
+      showGotoLink('前往 Shifty Pad 網站');
+      return;
+    }
+
+    const { data, identity } = await fetchCharacters();
+    const characters = data.characters;
+    if (!Array.isArray(characters) || !characters.length) {
+      throw new Error('GetUserCharacters 沒有回傳角色；' +
+        '為避免錯誤清空資料，停止更新。請確認已登入且清單有角色。');
+    }
+    const nameCodes = characters
+      .filter((c) => c && c.name_code != null)
+      .map((c) => c.name_code);
+
+    // 有對照不到的新角色時，試著用畫面清單補名稱映射（內嵌對照優先）。
+    let nameMap = NAME_MAP;
+    const hasUnknown = nameCodes.some((code) => !NAME_MAP[String(code)]);
+    if (hasUnknown) {
+      const visible = parseVisibleCharacters(document.body.innerText || '');
+      const built = buildNameMapFromVisible(characters, visible);
+      if (Object.keys(built).length) nameMap = { ...built, ...NAME_MAP };
+    }
+
+    setStatus('已取得 ' + nameCodes.length + ' 名角色，抓取詳細資料中…');
+    await sleep(REQUEST_INTERVAL_MS);
+    if (state.cancelled) throw new Error('已取消。');
+    const data2 = await apiPost(DETAILS_URL,
+      { ...identity, name_codes: nameCodes }, 'GetUserCharacterDetails');
+    const details = data2.character_details;
+    const effects = data2.state_effects || [];
+    if (!Array.isArray(details)) {
+      throw new Error('GetUserCharacterDetails 的 character_details 格式異常。');
+    }
+
+    const result = buildPack(characters, details, effects, nameMap);
+    state.packTSV = toTSV([PACK_HEADERS, ...result.rows]);
+    btnCopyAll.disabled = false;
+    setStatus('完成：API 角色 ' + nameCodes.length + ' 名，已產生 ' +
+      result.rows.length + ' 列。\n' +
+      '按「複製全部」，再貼到試算表「資料」分頁的 A1。');
+    setWarnings(result.warnings);
+    if (state.restoreHooks) state.restoreHooks();
+    renderDiag();
+  }
+
+  run().catch((err) => {
+    if (state.restoreHooks) state.restoreHooks();
+    renderDiag();
+    if (state.cancelled) return;
+    setStatus('失敗：' + (err && err.message ? err.message : String(err)));
+  });
+})();
