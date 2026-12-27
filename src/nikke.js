@@ -49,6 +49,9 @@
  */
 (() => {
   'use strict';
+  // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
+  // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
+  const GSB_VERSION = 'v2026.12.27-7';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -897,7 +900,7 @@
   ].join(';');
   panel.innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center">' +
-    '<strong style="font-size:16px">妮姬同步（BlaBlaLink）</strong>' +
+    '<strong style="font-size:16px">妮姬同步（BlaBlaLink）' + GSB_VERSION + '</strong>' +
     '<button id="gsb-close" style="background:none;border:none;color:#f2f4f8;' +
     'font-size:18px;cursor:pointer" aria-label="關閉">✕</button></div>' +
     '<div id="gsb-status" style="margin:10px 0;white-space:pre-wrap">準備中…</div>' +

@@ -28,6 +28,9 @@
  */
 (function () {
   'use strict';
+  // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
+  // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
+  var GSB_VERSION = 'v2026.12.27-7';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -806,7 +809,7 @@
     ].join(';');
 
     var title = document.createElement('div');
-    title.textContent = 'maimai 成績同步';
+    title.textContent = 'maimai 成績同步 ' + GSB_VERSION;
     title.style.cssText = 'font-size:16px;font-weight:bold;margin-bottom:6px';
     panel.appendChild(title);
 
