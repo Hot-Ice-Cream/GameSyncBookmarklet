@@ -24,11 +24,14 @@ maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按�
 maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐頁複製，
 逐頁清空同名分頁後貼 A1（兩種貼法擇一，網站雙輸入都讀）。
 
-## 傳到網站看（一鍵傳輸，v2026.12.27-9）
+## 傳到網站看（一鍵傳輸，v2026.12.27-9，v-22 改真連結）
 
 面板抓取成功後（錯誤頁面／未登入／抓取中不顯示，同 v-5 規則）
-「傳到網站看」按鈕與「複製全部」並列。
-點擊 handler 內同步 `window.open` 對應公開小工具加 `#gsb-transfer`：
+「傳到網站看」與「複製全部」並列，另有次要「備援傳輸（網址/複製）」。
+v2026.12.27-22 起主流程改 MMBL 式真連結（手機桌面統一）：
+「傳到網站看」是真實 `<a>` 元素，`href` 為對應公開小工具加
+`#gsb-transfer`、`target="_blank"`、`rel="opener"`，不加
+`noopener`/`noreferrer`，使用者點連結開新分頁、opener 保留：
 
 - maimai：`https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer`
 - CHUNITHM：`https://hot-ice-cream.github.io/ChunithmListPublic/#gsb-transfer`
@@ -36,40 +39,36 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
 
 協定（postMessage，書籤端）：
 
-1. popup 被擋（`window.open` 回 null）面板提示允許彈出視窗，
-   或改用「複製全部」貼試算表。
-2. 監聽 `message`，只接受 `event.origin` 為
-   `https://hot-ice-cream.github.io`、`event.source` 為自己開的
-   popup、`data.type==='gsb-ready'`、`data.game` 相符的訊息；
-   收到後只回一次
-   `popup.postMessage({type:'gsb-data', game, version:1,
+1. 點擊 handler 先註冊 `message` 監聽（不 `preventDefault`，
+   連結照常開新分頁），書籤不 `window.open`。
+2. 只接受 `event.origin` 為 `https://hot-ice-cream.github.io`、
+   `data.type==='gsb-ready'`、`data.game` 相符的訊息；收到後
+   鎖定該 `event.source`、只回一次
+   `event.source.postMessage({type:'gsb-data', game, version:1,
    format:'single', tsv:單包TSV全文, sentAt:ISO時間},
    'https://hot-ice-cream.github.io')`。
    `tsv` 與「複製全部」內容逐字相同（同一變數）。
-3. 等網站回 `{type:'gsb-ack', game, ok}`（同樣驗證 origin/source）：
-   `ok` 顯示「已傳到網站」；`ok:false` 顯示網站錯誤
-   （`error`/`message`）；15 秒逾時或 popup 被關顯示傳輸未完成、
-   請改用複製貼表。監聽器與計時器用完移除，不重複傳送。
-4. 手機（v2026.12.27-20，取代 -19 複製流程為主）：新分頁常斷
-   opener、postMessage 傳不過去，面板偵測手機（UA／觸控＋窄寬／
-   iPad 桌面模式）後按「傳到網站看」走網址帶資料協定：單包 TSV
-   以 `CompressionStream('deflate-raw')` 壓縮、base64url 編碼
-   （無 padding），同分頁跳轉小工具 URL + `#gsb-data=v1.` + 編碼；
-   網站以 `DecompressionStream('deflate-raw')` 解壓還原 TSV、
-   解析快取後 `history.replaceState` 清回乾淨網址（分享網址
-   不帶成績）。壓縮不支援或 URL 超過 100000 字元，退回 -19
+3. 等網站回 `{type:'gsb-ack', game, ok}`（同樣驗證 origin/game，
+   且來源須為鎖定的 ready 來源）：`ok` 顯示「已傳到網站」；
+   `ok:false` 顯示網站錯誤（`error`/`message`）；15 秒逾時顯示
+   傳輸未完成、提示改用備援傳輸或複製貼表。監聽器與計時器
+   用完移除，不重複傳送；重複點擊會先清掉前一次監聽。
+4. 備援傳輸（v-20 網址帶資料＋v-19 複製，面板次要按鈕）：
+   單包 TSV 以 `CompressionStream('deflate-raw')` 壓縮、base64url
+   編碼（無 padding），同分頁跳轉小工具 URL + `#gsb-data=v1.` +
+   編碼；網站以 `DecompressionStream('deflate-raw')` 解壓還原
+   TSV、解析快取後 `history.replaceState` 清回乾淨網址（分享
+   網址不帶成績）。壓縮不支援或 URL 超過 100000 字元，退回複製
    流程：先複製單包到剪貼簿，再開小工具 `#gsb-paste` 按
    「貼上匯入」長按貼上；複製失敗不開站、提示手動複製。
-   「複製全部」保留備援。桌面 postMessage 流程不變。
-   真實規模估算（2026-12-27 測試表 TSV 以 JS CompressionStream
-   壓縮）：maimai 編碼 62687 字元（URL 62749）、
-   CHUNITHM 編碼 15715（URL 15779）、妮姬編碼 5839（URL 5900）。
-   v2026.12.27-21 上限由 30000 提高到 100000（三支一致），
-   maimai 62.7k 網址可走網址跳轉，手機瀏覽器實測中；超限仍退回複製。
+   「複製全部」保留備援。真實規模估算（2026-12-27 測試表 TSV
+   以 JS CompressionStream 壓縮）：maimai 編碼 62687 字元
+   （URL 62749）、CHUNITHM 編碼 15715（URL 15779）、
+   妮姬編碼 5839（URL 5900）；v-21 上限 100000。
 5. 安全：數據只在玩家瀏覽器的兩個視窗之間傳，不上傳伺服器；
-   書籤只認公開小工具 origin 與自己開的視窗，網站端亦應只接受
-   對應遊戲網站來源。網站接收端由三個公開小工具各自實作，
-   本倉庫只含書籤送出端。
+   書籤只認公開小工具 origin 與第一個 ready 來源，網站端亦應
+   只接受對應遊戲網站來源。網站接收端由三個公開小工具各自
+   實作，本倉庫只含書籤送出端。
 
 ## 熱更新版書籤（v2026.12.27-7 起，完整版 v2026.12.27-14 移除）
 
@@ -223,7 +222,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-21），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-22），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
@@ -267,3 +266,8 @@ base64url，同分頁跳小工具 `#gsb-data=v1.…`，網站讀完清網址；
 v2026.12.27-21 手機網址帶資料上限 30000 提高到 100000
 （三支一致），maimai 真實規模 URL 約 62.7k 字元可同分頁跳轉，
 手機實測中；超限或壓縮不支援仍退回複製流程。
+v2026.12.27-22 傳到網站看改 MMBL 式真連結（參考 myjian
+mai-tools）：面板真實 <a target="_blank" rel="opener"> 無
+noopener，使用者點開小工具保留 opener，網站 ready 後書籤才
+傳 TSV，手機桌面統一主流程；網址帶資料與複製貼上改面板次要
+「備援傳輸（網址/複製）」，逾時提示改用備援。
