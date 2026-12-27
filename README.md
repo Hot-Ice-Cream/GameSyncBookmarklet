@@ -24,14 +24,20 @@ maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按�
 maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐頁複製，
 逐頁清空同名分頁後貼 A1（兩種貼法擇一，網站雙輸入都讀）。
 
-## 傳到網站看（一鍵傳輸，v2026.12.27-9，v-22 改真連結）
+## 傳到網站看（一鍵傳輸，v2026.12.27-9，v-24 裝置分流）
 
 面板抓取成功後（錯誤頁面／未登入／抓取中不顯示，同 v-5 規則）
 「傳到網站看」與「複製全部」並列，另有次要「備援傳輸（網址/複製）」。
-v2026.12.27-22 起主流程改 MMBL 式真連結（手機桌面統一）：
-「傳到網站看」是真實 `<a>` 元素，`href` 為對應公開小工具加
-`#gsb-transfer`、具名 `target`（gsbMaimaiTool 等，MMBL selfRating 式）、不加 rel，
-`noopener`/`noreferrer`，使用者點連結開新分頁、opener 保留：
+v2026.12.27-24 起依裝置分流（v-22/v-23 具名 target 真連結
+統一流程會重用桌面已開的小工具分頁：opener 不更新、僅 hash
+變化不重載、網站 ready 不再送，桌面傳輸退化）：
+- 桌面：點擊 handler `preventDefault` 後在手勢內同步
+  `window.open(小工具URL,'_blank')` 開全新分頁（v9-v21 已驗證
+  流程），監聽先註冊、ready 來源鎖定該 popup，popup 被擋/被關
+  立即提示。
+- 手機：真實 `<a>` 具名 `target`（gsbMaimaiTool 等）真連結、
+  不加 rel，點連結開分頁等 ready；網址/複製備援保留。
+`href` 為對應公開小工具加 `#gsb-transfer`：
 
 - maimai：`https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer`
 - CHUNITHM：`https://hot-ice-cream.github.io/ChunithmListPublic/#gsb-transfer`
@@ -39,8 +45,8 @@ v2026.12.27-22 起主流程改 MMBL 式真連結（手機桌面統一）：
 
 協定（postMessage，書籤端）：
 
-1. 點擊 handler 先註冊 `message` 監聽（不 `preventDefault`，
-   連結照常開新分頁），書籤不 `window.open`。
+1. 點擊 handler 先註冊 `message` 監聽；桌面接著同步
+   `window.open` 新分頁，手機由真連結開分頁。
 2. 只接受 `event.origin` 為 `https://hot-ice-cream.github.io`、
    `data.type==='gsb-ready'`、`data.game` 相符的訊息；收到後
    鎖定該 `event.source`、只回一次
@@ -222,7 +228,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-22），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-24），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」

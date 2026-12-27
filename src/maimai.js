@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-23';
+  var GSB_VERSION = 'v2026.12.27-24';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -976,9 +976,12 @@
     var done = false;
     var timer = null;
     var peer = null;
+    var expectedPeer = null;
+    var pollTimer = null;
     function cleanup() {
       removeListener('message', onMessage);
       if (timer !== null) clearTimer(timer);
+      if (pollTimer !== null && env.clearInterval) env.clearInterval(pollTimer);
       if (activeTransferCleanup === cleanup) activeTransferCleanup = null;
     }
     function finish(message) {
@@ -991,6 +994,7 @@
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
           typeof event.source.postMessage !== 'function' || !event.data ||
           (event.data.game && event.data.game !== TRANSFER_GAME)) return;
+      if (expectedPeer && event.source !== expectedPeer) return;
       if (peer && event.source !== peer) return;
       if (event.data.type === 'gsb-ready' && !sent) {
         peer = event.source;
@@ -1017,6 +1021,26 @@
         '或「複製全部」貼試算表。');
     }, TRANSFER_TIMEOUT_MS);
     onStatus('等待網站準備好…（新分頁開啟後會自動傳送）');
+    // 桌面分流（v-24）：env.openWindow 時在點擊手勢內同步
+    // window.open 新分頁（v9-v21 已驗證流程），不走具名 target
+    // 重用舊分頁（opener 不更新、hash 變化不重載、ready 不再送）。
+    if (env.openWindow) {
+      var popup = null;
+      try { popup = env.openWindow(TRANSFER_URL); } catch (e) { popup = null; }
+      if (!popup) {
+        finish('新分頁被擋下了，請允許彈出視窗後再按一次，或改用下方' +
+          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+        return false;
+      }
+      expectedPeer = popup;
+      if (env.setInterval) {
+        pollTimer = env.setInterval(function () {
+          if (popup.closed && !done) {
+            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」。');
+          }
+        }, 500);
+      }
+    }
     return true;
   }
 
@@ -1200,8 +1224,19 @@
       transferStatus.style.cssText = 'margin:6px 0;color:#555';
       transferStatus.textContent = '點「傳到網站看」開新分頁，網站準備好會自動收到成績。';
       var showTransfer = function (message) { transferStatus.textContent = message; };
-      transferBtn.onclick = function () {
-        startTransfer(packTsv, showTransfer);
+      transferBtn.onclick = function (event) {
+        if (!isMobileDevice()) {
+          // 桌面：恢復 v9-v21 window.open 新分頁，具名 target
+          // 會重用已開小工具分頁導致 opener/ready 遺失。
+          event.preventDefault();
+          startTransfer(packTsv, showTransfer, {
+            openWindow: function (u) { return window.open(u, '_blank'); },
+            setInterval: function (f, ms) { return window.setInterval(f, ms); },
+            clearInterval: function (id) { window.clearInterval(id); }
+          });
+        } else {
+          startTransfer(packTsv, showTransfer);
+        }
       };
       body.appendChild(transferBtn);
       // 備援傳輸：網址帶資料同分頁跳轉，不支援/太長退回複製貼上。

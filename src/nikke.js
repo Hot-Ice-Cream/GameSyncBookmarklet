@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-23';
+  const GSB_VERSION = 'v2026.12.27-24';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -959,9 +959,12 @@
     var done = false;
     var timer = null;
     var peer = null;
+    let expectedPeer = null;
+    let pollTimer = null;
     function cleanup() {
       removeListener('message', onMessage);
       if (timer !== null) clearTimer(timer);
+      if (pollTimer !== null && env.clearInterval) env.clearInterval(pollTimer);
       if (activeTransferCleanup === cleanup) activeTransferCleanup = null;
     }
     function finish(message) {
@@ -974,6 +977,7 @@
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
           typeof event.source.postMessage !== 'function' || !event.data ||
           (event.data.game && event.data.game !== TRANSFER_GAME)) return;
+      if (expectedPeer && event.source !== expectedPeer) return;
       if (peer && event.source !== peer) return;
       if (event.data.type === 'gsb-ready' && !sent) {
         peer = event.source;
@@ -1000,6 +1004,26 @@
         '或「複製全部」貼試算表。');
     }, TRANSFER_TIMEOUT_MS);
     onStatus('等待網站準備好…（新分頁開啟後會自動傳送）');
+    // 桌面分流（v-24）：env.openWindow 時在點擊手勢內同步
+    // window.open 新分頁（v9-v21 已驗證流程），不走具名 target
+    // 重用舊分頁（opener 不更新、hash 變化不重載、ready 不再送）。
+    if (env.openWindow) {
+      var popup = null;
+      try { popup = env.openWindow(TRANSFER_URL); } catch (e) { popup = null; }
+      if (!popup) {
+        finish('新分頁被擋下了，請允許彈出視窗後再按一次，或改用下方' +
+          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+        return false;
+      }
+      expectedPeer = popup;
+      if (env.setInterval) {
+        pollTimer = env.setInterval(function () {
+          if (popup.closed && !done) {
+            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」。');
+          }
+        }, 500);
+      }
+    }
     return true;
   }
 
@@ -1166,7 +1190,16 @@
       event.preventDefault();
       return;
     }
-    startTransfer(state.packTSV, (message) => setStatus(message));
+    if (!isMobileDevice()) {
+      event.preventDefault();
+      startTransfer(state.packTSV, (message) => setStatus(message), {
+        openWindow: (u) => window.open(u, '_blank'),
+        setInterval: (f, ms) => window.setInterval(f, ms),
+        clearInterval: (id) => window.clearInterval(id),
+      });
+    } else {
+      startTransfer(state.packTSV, (message) => setStatus(message));
+    }
   });
   // 備援傳輸：網址帶資料同分頁跳轉，不支援/太長退回複製貼上。
   btnTransferFallback.addEventListener('click', () => {
