@@ -149,7 +149,8 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
   候選值時 debounce 後自動試未試新組合（總上限 40 組），成功自動
   繼續；body 含本名 intl_open_id+nikke_area_id（exact）優先試。
   候選與自動點重新整理都失敗後，面板顯示「開新視窗擷取身份」
-  按鈕，使用者點擊 handler 內同步 window.open 同源清單頁，再輪詢
+  按鈕，使用者點擊 handler 內同步 window.open 目前頁面網址
+  location.href（開同頁觸發載入，不硬寫清單路徑），再輪詢
   掛 hook 攔它載入時的 exact 身份（約 15 秒逾時可再按，擷取到
   自動關閉）；手動操作指示保留為備案。面板診斷只顯示欄位名與
   endpoint 名稱，不含身份值。
@@ -203,7 +204,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-11），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-12），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
@@ -211,5 +212,7 @@ v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個�
 v2026.12.27-10 maimai 基本資料加卡名/Rating 兩列（見上），
 其他區段不變。v2026.12.27-11 網站顯示名稱改叫小工具
 （maimai 進度小工具／CHUNITHM 查分小工具／妮姬圖鑑小工具），
-網址不動。
+網址不動。v2026.12.27-12 修妮姬身份 popup 網址 404：popup 改開
+目前頁面 location.href，錯誤頁「前往 Shifty Pad 網站」改
+https://www.blablalink.com/shiftyspad/home（進去後點妮姬圖鑑）。
 書籤本身不含任何個人資料或試算表 ID。

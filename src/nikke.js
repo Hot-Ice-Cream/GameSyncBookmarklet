@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-11';
+  const GSB_VERSION = 'v2026.12.27-12';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -307,7 +307,9 @@
 
   const OPEN_ID_KEYS = ['intl_open_id', 'intlOpenId', 'open_id', 'openid', 'openId'];
   const AREA_ID_KEYS = ['nikke_area_id', 'nikkeAreaId', 'area_id', 'areaId'];
-  const NIKKE_LIST_URL = 'https://www.blablalink.com/shiftypad/nikke-list';
+  // 前往按鈕用 Shifty Pad 首頁（實際路徑 /shiftyspad/，舊硬寫
+  // 舊錯誤清單路徑 會 404，2026-12-27 實測）；進去後點妮姬圖鑑。
+  const SHIFTY_PAD_HOME_URL = 'https://www.blablalink.com/shiftyspad/home';
 
   function isSupportedLocation(loc) {
     if (!loc) return false;
@@ -915,7 +917,7 @@
     validAreaValue,
     makeApiPost,
     isSupportedLocation,
-    NIKKE_LIST_URL,
+    SHIFTY_PAD_HOME_URL,
     TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL,
     TRANSFER_TIMEOUT_MS, startTransfer,
   };
@@ -1075,14 +1077,14 @@
     const box = panel.querySelector('#gsb-goto');
     box.innerHTML = '';
     const a = document.createElement('a');
-    a.href = NIKKE_LIST_URL;
+    a.href = SHIFTY_PAD_HOME_URL;
     a.textContent = label || '前往 Shifty Pad 網站';
     a.style.cssText = 'display:inline-block;background:#3b82f6;color:#fff;' +
       'text-decoration:none;border-radius:8px;padding:8px 14px;font-weight:700';
     box.appendChild(a);
     const hint = document.createElement('div');
     hint.style.cssText = 'margin-top:6px;color:#c6cdd9;font-size:13px';
-    hint.textContent = '到妮姬清單頁登入、看得到角色後，再按一次書籤。';
+    hint.textContent = '進去後點「妮姬圖鑑」到妮姬清單頁登入、看得到角色後，再按一次書籤。';
     box.appendChild(hint);
   }
   function renderDiag() {
@@ -1098,7 +1100,8 @@
       '；頁面 API 請求=' + d.apiSeen + '；角色清單請求=' + d.charSeen +
       '；body 型別=' + (d.bodyTypes.join(',') || '無') +
       '；自動點擊=' + (d.autoClicks.join(',') || '無') +
-      (d.popup ? '；popup=' + d.popup : '') + '\n' +
+      (d.popup ? '；popup=' + d.popup : '') +
+      (d.popupTarget ? '；popup目標=' + d.popupTarget : '') + '\n' +
       'endpoints=' + (endpointText || '無') + '\n' +
       '候選欄位=' + (d.candidateFields.join(',') || '無') + '\n' +
       'storage keys=' + (d.storageKeys.join(',') || '無') + '\n' +
@@ -1657,7 +1660,9 @@
   }
 
   // Popup 擷取 fallback：使用者按面板按鈕，handler 內同步
-  // window.open 同源妮姬清單頁新視窗（自動開不在手勢內會被擋），
+  // window.open 目前頁面網址 location.href 新視窗（使用者本來就在
+  // 妮姬清單頁，開同網址觸發載入請求；不要硬寫清單路徑，舊路徑
+  // 舊錯誤清單路徑 實測 404。自動開不在手勢內會被擋），
   // 再輪詢在 popup 文件上掛 hook，攔它載入時自己發出的
   // GetUserCharacters exact 身份（比照 Python 載入前監聽）與新候選。
   // 同源才存取得到 popup 文件；about:blank 過渡期與每次換文件都
@@ -1672,7 +1677,8 @@
     }
     let popup = null;
     try {
-      popup = window.open(NIKKE_LIST_URL, 'gsb-nikke-capture',
+      state.diag.popupTarget = location.pathname;
+      popup = window.open(location.href, 'gsb-nikke-capture',
         'width=1100,height=800');
     } catch (e) { popup = null; }
     if (!popup) {
