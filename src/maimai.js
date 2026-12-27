@@ -4,7 +4,7 @@
  * 由 GameSync_Share/maimai_sync.py（+ common.py 的登入/驗證碼判斷）移植。
  * 使用方式：在已登入的 https://maimaidx-eng.com/maimai-mobile/ 頁面點書籤，
  * 本程式以 same-origin fetch（credentials: 'include'，只用 GET、唯讀）
- * 依序抓 home（登入檢查）、六種難度的 MUSIC GENRE genre=99 頁、
+ * 依序抓 home（登入檢查，順手解析卡名與 Rating）、六種難度的 MUSIC GENRE genre=99 頁、
  * 五個稀有度的稱號頁，請求間隔至少 700ms（比照 Python REQUEST_INTERVAL=0.7）。
  * 抓完在頁面上顯示中文面板，主按鈕「複製全部」複製單包精簡 TSV，
  * 到 Google 試算表「資料」分頁先清空舊資料，再點 A1 貼上即可；
@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-9';
+  var GSB_VERSION = 'v2026.12.27-10';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -113,6 +113,45 @@
 
   function toArray(list) {
     return Array.prototype.slice.call(list || []);
+  }
+
+  // home 玩家區塊解析卡名與 Rating（v2026.12.27-10）。
+  // 卡名 selector：.name_block 優先，備援 .player_name_block 與
+  // [class*='name_block']（排除曲名用的 music_name_block，避免誤抓
+  // home 最近遊玩的曲名）。Rating：.rating_block 優先，備援
+  // .player_rating_block / [class*='rating_block'] / .rating，取其中
+  // 數字（含千分位逗號）原樣輸出，如 16,234。任一抓不到回空字串，
+  // 不擋成績；基本資料列恆輸出，抓不到留空。
+  function parsePlayerInfo(doc) {
+    var info = { cardName: '', rating: '' };
+    if (!doc || !doc.querySelector) return info;
+    try {
+      var nameNode = doc.querySelector('.name_block') ||
+        doc.querySelector('.player_name_block');
+      if (!nameNode) {
+        var candidates = toArray(doc.querySelectorAll("[class*='name_block']"));
+        for (var i = 0; i < candidates.length; i++) {
+          var classes = classListOf(candidates[i]);
+          var isMusic = classes.some(function (c) { return c.indexOf('music_') === 0; });
+          if (!isMusic && norm(textOf(candidates[i]))) { nameNode = candidates[i]; break; }
+        }
+      }
+      if (nameNode) {
+        var name = norm(textOf(nameNode));
+        if (name && name.length <= 50) info.cardName = name;
+      }
+    } catch (e) { /* 卡名抓不到不擋成績 */ }
+    try {
+      var ratingNode = doc.querySelector('.rating_block') ||
+        doc.querySelector('.player_rating_block') ||
+        doc.querySelector("[class*='rating_block']") ||
+        doc.querySelector('.rating');
+      if (ratingNode) {
+        var m = /\d{1,3}(?:,\d{3})+|\d{3,6}/.exec(textOf(ratingNode).replace(/\s+/g, ''));
+        if (m) info.rating = m[0];
+      }
+    } catch (e) { /* Rating 抓不到不擋成績 */ }
+    return info;
   }
 
   function defaultParseHtml(html) {
@@ -452,17 +491,23 @@
 
   // 面板完成文字：scores 含未打譜面，要區分譜面總數與有成績筆數
   //（舊版寫「成績 6215 筆」把總數誤當成績數，2026-12-27 修正）。
-  function completionText(scores, titles) {
+  function completionText(scores, titles, playerInfo) {
     var played = scores.filter(isPlayed).length;
-    return '抓取完成：譜面 ' + scores.length + ' 張（有成績 ' + played + ' 筆）' +
+    var who = '';
+    if (playerInfo && playerInfo.cardName) who += '卡名：' + playerInfo.cardName + '、';
+    if (playerInfo && playerInfo.rating) who += 'Rating ' + playerInfo.rating + '、';
+    return '抓取完成：' + who + '譜面 ' + scores.length + ' 張（有成績 ' + played + ' 筆）' +
       (titles ? '、稱號 ' + titles.length + ' 筆' : '') + '。';
   }
 
   // 基本資料列（單包 [基本資料] 段與分開複製「基本資料」頁共用，
-  // 兩邊內容一致；分開版只是少了區段標記列）。
-  function buildBasicRows(scores, syncTime) {
+  // 兩邊內容一致；分開版只是少了區段標記列）。卡名/Rating 列恆輸出
+  // （表頭後、同步時間前），抓不到留空；舊格式沒有這兩列網站也能讀。
+  function buildBasicRows(scores, syncTime, playerInfo) {
     var rows = [
       ['項目', '內容'],
+      ['卡名', (playerInfo && playerInfo.cardName) || ''],
+      ['Rating', (playerInfo && playerInfo.rating) || ''],
       ['同步時間', syncTime],
       ['譜面總數', scores.length],
       ['有成績譜面', scores.filter(isPlayed).length]
@@ -477,9 +522,9 @@
   }
 
   // titles 為 null 時省略 [稱號] 區段（同 Python 稱號失敗不影響成績）。
-  function buildPack(scores, titles, syncTime) {
+  function buildPack(scores, titles, syncTime, playerInfo) {
     var played = scores.filter(isPlayed);
-    var rows = [['[基本資料]']].concat(buildBasicRows(scores, syncTime));
+    var rows = [['[基本資料]']].concat(buildBasicRows(scores, syncTime, playerInfo));
 
     rows.push([]);
     rows.push(['[全曲成績]']);
@@ -512,8 +557,8 @@
     ];
   }
 
-  function buildDetailPages(scores, titles, syncTime) {
-    var pages = [{ name: '基本資料', rows: buildBasicRows(scores, syncTime) }];
+  function buildDetailPages(scores, titles, syncTime, playerInfo) {
+    var pages = [{ name: '基本資料', rows: buildBasicRows(scores, syncTime, playerInfo) }];
     DIFFICULTY_TABS.forEach(function (diff) {
       var rows = [DETAIL_HEADERS.slice()];
       scores.forEach(function (score) {
@@ -594,7 +639,7 @@
 
   /*
    * 主抓取流程（可注入 fetch/parseHtml/sleep 供測試）。
-   * 回傳 { scores, titles, titleError, syncTime, packRows }；
+   * 回傳 { scores, titles, titleError, syncTime, playerInfo, packRows }；
    * 稱號失敗只記 titleError，不擋成績（同 Python）。
    */
   function runSync(options) {
@@ -727,9 +772,11 @@
     }
 
     var scores = [];
+    var playerInfo = { cardName: '', rating: '' };
     progress('檢查登入狀態…');
     return fetchPage(new URL('home/', baseUrl).href)
-      .then(function () {
+      .then(function (homePage) {
+        playerInfo = parsePlayerInfo(homePage.doc);
         doneSteps += 1;
         var chain = Promise.resolve();
         DIFFICULTY_DIFFS.forEach(function (pair) {
@@ -764,7 +811,8 @@
           titles: titleResult.titles,
           titleError: titleResult.titleError,
           syncTime: syncTime,
-          packRows: buildPack(scores, titleResult.titles, syncTime)
+          playerInfo: playerInfo,
+          packRows: buildPack(scores, titleResult.titles, syncTime, playerInfo)
         };
       });
   }
@@ -942,7 +990,7 @@
       }
     }).then(function (result) {
       if (cancelled) return;
-      status.textContent = completionText(result.scores, result.titles);
+      status.textContent = completionText(result.scores, result.titles, result.playerInfo);
       bar.style.width = '100%';
       body.innerHTML = '';
 
@@ -1005,7 +1053,7 @@
       body.appendChild(detailHint);
       var detailBox = document.createElement('div');
       detailBox.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
-      buildDetailPages(result.scores, result.titles, result.syncTime)
+      buildDetailPages(result.scores, result.titles, result.syncTime, result.playerInfo)
         .forEach(function (page) {
           var btn = document.createElement('button');
           btn.style.cssText = 'padding:6px 10px;cursor:pointer;border:1px solid #bbb;' +
@@ -1051,6 +1099,7 @@
     findRate: findRate,
     findLevel: findLevel,
     parseSongName: parseSongName,
+    parsePlayerInfo: parsePlayerInfo,
     parseBlocks: parseBlocks,
     parseTrophyPage: parseTrophyPage,
     isLoginPage: isLoginPage,

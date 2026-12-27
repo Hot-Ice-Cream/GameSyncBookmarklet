@@ -86,7 +86,7 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
 
 - **maimai** 按鈕：基本資料、BASIC、ADVANCED、EXPERT、MASTER、
   Re:MASTER、UTAGE、稱號。
-  - 基本資料：同單包基本資料段（`項目,內容`，無區段標記）。
+  - 基本資料：同單包基本資料段（`項目,內容`，無區段標記，含卡名/Rating）。
   - 各難度：`歌曲,分類,版本,譜面,難度,等級,達成率,Rank,FC/AP,Sync,DX ✦,DX %,定數,DX 分數`
     （照正式表分難度頁；分類/版本/定數 NET 抓不到留空不捏造，
     等級/Rank/DX✦/DX% 由解析寬欄位輸出，達成率四位小數）。
@@ -103,7 +103,12 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
   - 稱號：`稱號,稀有度,取得狀態`（取得狀態恆已取得，同正式表）。
 
 - **maimai**（maimaidx-eng.com/maimai-mobile/，間隔 ≥700ms，12 個請求）：
-  - `[基本資料]` `項目,內容`：同步時間/譜面總數/有成績譜面/六難度 played/total
+  - `[基本資料]` `項目,內容`：卡名/Rating/同步時間/譜面總數/有成績譜面/六難度 played/total
+    （v2026.12.27-10 起卡名與 Rating 從 home 玩家區塊解析，卡名
+    `.name_block`、Rating `.rating_block`，多 selector 備援且不誤抓
+    曲名區塊；兩列恆輸出在表頭後、同步時間前，抓不到留空不擋成績，
+    Rating 保留 NET 顯示格式如 `16,234`。單包/詳細版基本資料/
+    一鍵傳 TSV 三處一致，面板完成訊息也帶卡名與 Rating）
   - `[全曲成績]` `歌曲,譜面,難度,達成率,FC/AP,Sync,DX分數`
     （只含有成績譜面，達成率四位小數；分類/版本/等級/Rank/DX✦/DX%/定數不存）
   - `[稱號]` `稱號,稀有度`（稱號抓取失敗時整段省略，面板警告）
@@ -198,9 +203,11 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-9），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-10），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開範本
 網站連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
 一鍵 postMessage 傳輸（協定見上），單包/詳細版格式不變。
+v2026.12.27-10 maimai 基本資料加卡名/Rating 兩列（見上），
+其他區段不變。
 書籤本身不含任何個人資料或試算表 ID。
