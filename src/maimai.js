@@ -6,8 +6,11 @@
  * 本程式以 same-origin fetch（credentials: 'include'，只用 GET、唯讀）
  * 依序抓 home（登入檢查）、六種難度的 MUSIC GENRE genre=99 頁、
  * 五個稀有度的稱號頁，請求間隔至少 700ms（比照 Python REQUEST_INTERVAL=0.7）。
- * 抓完在頁面上顯示中文面板，只有一顆「複製全部」按鈕：複製的是單包精簡 TSV，
- * 到 Google 試算表「資料」分頁先清空舊資料，再點 A1 貼上即可。單包依序為
+ * 抓完在頁面上顯示中文面板，主按鈕「複製全部」複製單包精簡 TSV，
+ * 到 Google 試算表「資料」分頁先清空舊資料，再點 A1 貼上即可；
+ * 下方另有「分開複製（詳細版）」逐頁按鈕（基本資料／六難度／稱號），
+ * 欄位照正式表分難度頁、方便玩家直接讀表，逐頁貼到同名分頁 A1。
+ * 單包依序為
  * [基本資料]／[全曲成績]／[稱號] 三區段（區段標記在 A 欄、下一列是表頭、
  * 區段之間空一列；稱號抓取失敗時省略 [稱號] 區段，面板會顯示警告）。
  * 全曲成績只含有成績的譜面與精簡欄位（歌曲／譜面／難度／達成率／FC/AP／
@@ -52,6 +55,10 @@
     ['4', 'RAINBOW']
   ];
   var TITLE_HEADERS = ['稱號', '稀有度'];
+  // 分開複製（詳細版）各難度欄位，照正式表分難度頁；分類／版本／定數
+  // NET 列表抓不到，留空不捏造，網站目錄可補。單包精簡格式不變。
+  var DETAIL_HEADERS = ['歌曲', '分類', '版本', '譜面', '難度', '等級',
+    '達成率', 'Rank', 'FC/AP', 'Sync', 'DX ✦', 'DX %', '定數', 'DX 分數'];
   var REQUEST_INTERVAL_MS = 700; // config.py REQUEST_INTERVAL 預設 0.7 秒
   var MAX_RETRIES = 2;           // config.py MAIMAI_MAX_RETRIES 預設 2
   var MAX_PAGES = 50;            // _fetch_page 分頁上限
@@ -448,15 +455,14 @@
       (titles ? '、稱號 ' + titles.length + ' 筆' : '') + '。';
   }
 
-  // titles 為 null 時省略 [稱號] 區段（同 Python 稱號失敗不影響成績）。
-  function buildPack(scores, titles, syncTime) {
-    var played = scores.filter(isPlayed);
+  // 基本資料列（單包 [基本資料] 段與分開複製「基本資料」頁共用，
+  // 兩邊內容一致；分開版只是少了區段標記列）。
+  function buildBasicRows(scores, syncTime) {
     var rows = [
-      ['[基本資料]'],
       ['項目', '內容'],
       ['同步時間', syncTime],
       ['譜面總數', scores.length],
-      ['有成績譜面', played.length]
+      ['有成績譜面', scores.filter(isPlayed).length]
     ];
     DIFFICULTY_TABS.forEach(function (diff) {
       var sub = scores.filter(function (s) {
@@ -464,6 +470,13 @@
       });
       rows.push([diff, sub.filter(isPlayed).length + '/' + sub.length]);
     });
+    return rows;
+  }
+
+  // titles 為 null 時省略 [稱號] 區段（同 Python 稱號失敗不影響成績）。
+  function buildPack(scores, titles, syncTime) {
+    var played = scores.filter(isPlayed);
+    var rows = [['[基本資料]']].concat(buildBasicRows(scores, syncTime));
 
     rows.push([]);
     rows.push(['[全曲成績]']);
@@ -478,6 +491,45 @@
     }
 
     return rows;
+  }
+
+  // ------------------------------------------------------------------
+  // 分開複製（詳細版）：逐頁 TSV 貼到同名分頁 A1，方便玩家直接讀表。
+  // 各難度只含有成績譜面（同單包；未打空白列不輸出，避免 NET 異常
+  // 組合的幻影 block 污染分表），分類／版本／定數留空不捏造。
+  // 回傳 [{ name, rows }]；titles 為 null 時稱號頁 rows 為 null（面板停用）。
+  // ------------------------------------------------------------------
+  function detailScoreToRow(score) {
+    var rate = score['達成率'] || '';
+    return [
+      score['歌曲'] || '', '', '', score['譜面'] || '', score['難度'] || '',
+      score['等級'] || '', findRate(rate) || rate,
+      score['Rank'] || '', score['FC/AP'] || '', score['Sync'] || '',
+      score['DX ✦'] || '', score['DX %'] || '', '', score['DX 分數'] || ''
+    ];
+  }
+
+  function buildDetailPages(scores, titles, syncTime) {
+    var pages = [{ name: '基本資料', rows: buildBasicRows(scores, syncTime) }];
+    DIFFICULTY_TABS.forEach(function (diff) {
+      var rows = [DETAIL_HEADERS.slice()];
+      scores.forEach(function (score) {
+        if (norm(score['難度']).toUpperCase() === diff.toUpperCase() &&
+            isPlayed(score)) {
+          rows.push(detailScoreToRow(score));
+        }
+      });
+      pages.push({ name: diff, rows: rows });
+    });
+    pages.push({
+      name: '稱號',
+      rows: titles
+        ? [TITLE_HEADERS.slice()].concat(titles.map(function (t) {
+            return [t['稱號'], t['稀有度']];
+          }))
+        : null
+    });
+    return pages;
   }
 
   /*
@@ -846,6 +898,46 @@
         });
       };
       body.appendChild(copyBtn);
+
+      // 分開複製（詳細版）：逐頁按鈕，貼到同名分頁 A1（先清空舊內容）。
+      var detailTitle = document.createElement('div');
+      detailTitle.style.cssText = 'margin:12px 0 4px;font-weight:bold';
+      detailTitle.textContent = '分開複製（詳細版）';
+      body.appendChild(detailTitle);
+      var detailHint = document.createElement('div');
+      detailHint.style.cssText = 'margin:0 0 6px;color:#555';
+      detailHint.textContent = '想直接看試算表的話，逐頁複製貼到同名分頁（先清空舊內容，再點 A1 貼上）。' +
+        '各難度含等級／Rank／DX 星星等詳細欄位，分類／版本／定數留空（網站目錄會補）。';
+      body.appendChild(detailHint);
+      var detailBox = document.createElement('div');
+      detailBox.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
+      buildDetailPages(result.scores, result.titles, result.syncTime)
+        .forEach(function (page) {
+          var btn = document.createElement('button');
+          btn.style.cssText = 'padding:6px 10px;cursor:pointer;border:1px solid #bbb;' +
+            'border-radius:8px;background:#fafafa';
+          if (!page.rows) {
+            btn.textContent = page.name + '（抓取失敗）';
+            btn.disabled = true;
+            btn.style.cursor = 'not-allowed';
+            btn.style.color = '#999';
+          } else {
+            var label = page.name;
+            btn.textContent = label;
+            btn.onclick = function () {
+              var tsv = rowsToTsv(page.rows);
+              copyText(tsv).catch(function () { copyTextFallback(tsv); })
+                .then(function () {
+                  btn.textContent = '已複製「' + page.name + '」✓ 貼到同名分頁 A1';
+                  setTimeout(function () { btn.textContent = label; }, 4000);
+                }).catch(function (err) {
+                  btn.textContent = '複製失敗：' + err.message;
+                });
+            };
+          }
+          detailBox.appendChild(btn);
+        });
+      body.appendChild(detailBox);
     }).catch(function (err) {
       if (cancelled) return;
       showError(err && err.message ? err.message : String(err));
@@ -874,6 +966,10 @@
     scoreToRow: scoreToRow,
     completionText: completionText,
     buildPack: buildPack,
+    DETAIL_HEADERS: DETAIL_HEADERS,
+    buildBasicRows: buildBasicRows,
+    detailScoreToRow: detailScoreToRow,
+    buildDetailPages: buildDetailPages,
     safeCell: safeCell,
     rowsToTsv: rowsToTsv,
     createPacer: createPacer,

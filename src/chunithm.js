@@ -6,8 +6,8 @@
  * 玩家資料 / BEST 30 / NEW 20 / 五難度全曲 / WORLD'S END / 稱號 /
  * Linked VERSE。
  *
- * 輸出為 2026-12-27 定案的單包 slim 格式：面板只有一顆「複製全部」
- * 按鈕，整包 TSV 貼到 Google 試算表單一「資料」分頁 A1（貼上前先
+ * 輸出為 2026-12-27 定案的單包 slim 格式：面板主按鈕「複製全部」，
+ * 整包 TSV 貼到 Google 試算表單一「資料」分頁 A1（貼上前先
  * 清空該分頁舊內容，避免新包較短時殘留舊列）。段落依序為
  * [基本資料] / [BEST 30] / [NEW 20] / [全曲成績] / [LinkedGate] /
  * [稱號]，每段第一列是 A 欄段落標記、第二列是表頭、之後是資料列，
@@ -17,7 +17,11 @@
  * 所以整包比舊九分頁小很多。LinkedGate 只輸出 GATE 與解禁狀態，
  * 貼上會覆蓋人工維護的解禁狀態，判讀不到的一律待確認。
  * 某個難度抓取失敗時仍產出資料包並在面板警告，不整包放棄；
- * 只要抓到任何資料就顯示「複製全部」按鈕。
+ * 只要抓到任何資料就顯示「複製全部」按鈕。下方另有「分開複製
+ * （詳細版）」逐頁按鈕（基本資料含 BEST 30/NEW 20、五難度、
+ * WORLD'S END、LinkedGate、稱號），欄位照正式表分頁、含分類/
+ * 版本/等級/定數/評級/單曲Rating，方便玩家直接讀表，逐頁貼到
+ * 同名分頁 A1；單包精簡格式不變。
  *
  * 唯讀原則：只 GET 頁面與 POST genre=99 切分類（同 Python 版）；
  * 稱號頁 setMain 只讀列表，絕不送出設定表單（不 POST idx/token）。
@@ -77,8 +81,16 @@
     '稱號': ['稱號', '稀有度'],
   };
   const PACK_HINT = '貼上方式：先清空試算表「資料」分頁的舊內容，再點 A1 貼上（一包全部）。'
-    + '[全曲成績] 只含有成績的譜面，未打的由網站目錄補齊；分類/版本/等級/定數等靜態欄位不輸出。'
+    + '[全曲成績] 只含有成績的譜面，未打的由網站目錄補齊；單包不輸出分類/版本/等級/定數等靜態欄位。'
+    + '想直接看試算表可用下方「分開複製（詳細版）」逐頁貼到同名分頁（含詳細欄位）。'
     + 'LinkedGate 解禁狀態會覆蓋人工維護的狀態，貼上前請留意。';
+  // 分開複製（詳細版）欄位，照正式表分頁；內部寬列本來就有這些欄，
+  // 單包 slim 不輸出、詳細版才輸出。各難度只含有成績譜面。
+  const DETAIL_HEADERS = {
+    diff: ['曲名', '分類', '版本', '等級', '定數', '分數', '評級', 'FC', 'AJ', '單曲Rating'],
+    worldsEnd: ['曲名', '分類', '版本', '星數', '分數', '評級', 'FC', 'AJ'],
+    trophy: ['稱號', '稀有度', '取得狀態'],
+  };
 
   // Linked GATE 外部定義（同 Python 版 LINKED_GATES；已知狀態皆待確認，
   // 解禁狀態以 NET Linked VERSE 圖示判讀為準，判讀不到維持待確認、不猜）。
@@ -585,6 +597,52 @@
     return toTSV(buildPackRows(data));
   }
 
+  // ---------------------------------------------------------- 分開複製（詳細版）
+  // 逐頁 TSV 貼到同名分頁 A1，方便玩家直接讀表；欄位照正式表。
+  // 基本資料照正式表版面：玩家欄位列（無表頭）+ 空列 + BEST 30 段
+  // + 空列 + NEW 20 段。各難度/WORLD'S END 只含有成績（寬列原樣輸出，
+  // 分類/版本/等級/定數/評級/單曲Rating/星數都在寬列裡）。
+  // LinkedGate 只給 GATE+解禁狀態（解禁曲等正式表欄位書籤沒有，不捏造）。
+  // 稱號取得狀態恆為已取得（parseTrophy 只列已取得稱號，同正式表）。
+  function buildDetailPages(data) {
+    const d = data || {};
+    const playerRows = d.player
+      ? Object.entries(d.player).filter(([k]) => !k.startsWith('_'))
+      : [];
+    const basicRows = [
+      ...playerRows, [],
+      ['BEST 30'], PACK_HEADERS['BEST 30'].slice(), ...(d.best || []), [],
+      ['NEW 20'], PACK_HEADERS['NEW 20'].slice(), ...(d.recent || []),
+    ];
+    const gateRows = d.gateRows
+      ? d.gateRows.map((r) => [r[0], (r.length > 2 ? r[4] : r[1]) || '待確認'])
+      : buildLinkedGateRows(d.gateStatus);
+    const pages = [{ name: '基本資料', rows: basicRows }];
+    for (const diff of DIFFICULTIES) {
+      const list = (d.diffRows && (d.diffRows[diff] || d.diffRows[DIFF_SHEET[diff]])) || [];
+      pages.push({
+        name: DIFF_SHEET[diff],
+        rows: [DETAIL_HEADERS.diff.slice(),
+          ...list.filter((r) => hasScore(r[5])).map((r) => r.slice())],
+      });
+    }
+    pages.push({
+      name: "WORLD'S END",
+      rows: [DETAIL_HEADERS.worldsEnd.slice(),
+        ...(d.worldsEndRows || []).filter((r) => hasScore(r[4])).map((r) => r.slice())],
+    });
+    pages.push({
+      name: 'LinkedGate',
+      rows: [PACK_HEADERS.LinkedGate.slice(), ...gateRows],
+    });
+    pages.push({
+      name: '稱號',
+      rows: [DETAIL_HEADERS.trophy.slice(),
+        ...(d.trophyRows || []).map((r) => [r[0], r[1] || '', '已取得'])],
+    });
+    return pages;
+  }
+
   function hasPackData(data) {
     // 只要抓到任何實際資料就顯示「複製全部」；LinkedGate 的 13 列
     // 待確認是靜態預設，不算資料，避免只貼一包待確認蓋掉人工狀態。
@@ -813,6 +871,36 @@
       setTimeout(() => { btn.textContent = label; }, 2600);
     });
     box.appendChild(btn);
+    // 分開複製（詳細版）：逐頁按鈕，貼到同名分頁 A1（先清空舊內容）。
+    const detailBox = document.createElement('div');
+    detailBox.style.cssText = 'width:100%;margin-top:6px';
+    const detailTitle = document.createElement('div');
+    detailTitle.style.cssText = 'font-weight:700;margin-bottom:4px';
+    detailTitle.textContent = '分開複製（詳細版）';
+    detailBox.appendChild(detailTitle);
+    const detailHint = document.createElement('div');
+    detailHint.style.cssText = 'font-size:12.5px;color:#9aa3b5;margin-bottom:6px';
+    detailHint.textContent = '逐頁複製貼到同名分頁（先清空舊內容，再點 A1 貼上）；'
+      + '各難度含分類/版本/等級/定數/評級/單曲Rating，方便直接讀表。';
+    detailBox.appendChild(detailHint);
+    const detailBtns = document.createElement('div');
+    detailBtns.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px';
+    for (const page of buildDetailPages(packData)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.style.cssText = 'background:#2a2e37;color:#f2f3f5;border:1px solid #454b59;'
+        + 'border-radius:8px;padding:6px 10px;cursor:pointer;font-size:13px';
+      const label = page.name;
+      b.textContent = label;
+      b.addEventListener('click', async () => {
+        const ok = await copyText(toTSV(page.rows));
+        b.textContent = ok ? `已複製「${page.name}」✓ 貼到同名分頁 A1` : '複製失敗，請再點一次';
+        setTimeout(() => { b.textContent = label; }, 2600);
+      });
+      detailBtns.appendChild(b);
+    }
+    detailBox.appendChild(detailBtns);
+    box.appendChild(detailBox);
     const note = panel.querySelector('[data-gsb-note]');
     note.style.display = '';
     note.textContent = PACK_HINT
@@ -922,9 +1010,9 @@
     normTitle, parseScore, rankFromScore, ratingBonus, songRating, safeCell, toTSV,
     parseBadges, parsePlayer, parseRatingList, parseGenre, parseWorldsEnd, parseTrophy,
     parseLinkedGateStatus, buildLinkedGateRows, buildAllSongsRows,
-    buildPackRows, buildPack, hasPackData, lookupConstants,
+    buildPackRows, buildPack, buildDetailPages, hasPackData, lookupConstants,
     extractToken, errorCodeOf, isLoginHtml, isSupportedLocation, CHUNITHM_HOME_URL,
-    PACK_SECTIONS, PACK_HEADERS, PACK_HINT, LINKED_GATES, GATE_ICON_HASH,
+    PACK_SECTIONS, PACK_HEADERS, PACK_HINT, DETAIL_HEADERS, LINKED_GATES, GATE_ICON_HASH,
     constantsCount: CONSTANTS.size,
     unknownImgs,
   };
