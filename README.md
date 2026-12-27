@@ -101,4 +101,5 @@ parser 假設是否一致、CHUNITHM token 流程、面板與剪貼簿表現、
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
+安裝頁右下角有版本號（現 v2026.12.27-3），每次更新遞增並回報。
 書籤本身不含任何個人資料或試算表 ID。
