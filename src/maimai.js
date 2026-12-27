@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-10';
+  var GSB_VERSION = 'v2026.12.27-11';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -818,7 +818,7 @@
   }
 
 
-  // 一鍵傳到網站（postMessage）：開公開範本版新視窗，等網站回
+  // 一鍵傳到網站（postMessage）：開公開小工具新視窗，等網站回
   // gsb-ready 後送單包 TSV（與複製全部逐字相同），等 gsb-ack 確認。
   // 只接受該 origin 且來源為自己開的 popup 的訊息；數據只在兩視窗
   // 之間傳，不上傳伺服器。逾時/被關/被擋退回複製貼表。
@@ -1025,7 +1025,7 @@
       };
       body.appendChild(copyBtn);
 
-      // 傳到網站看：一鍵 postMessage 單包到公開範本版，不經試算表。
+      // 傳到網站看：一鍵 postMessage 單包到公開小工具，不經試算表。
       var transferBtn = document.createElement('button');
       transferBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:8px;' +
         'cursor:pointer;border:1px solid #177245;border-radius:8px;' +

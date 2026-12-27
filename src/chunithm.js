@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-10';
+  const GSB_VERSION = 'v2026.12.27-11';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -801,7 +801,7 @@
   }
 
 
-  // 一鍵傳到網站（postMessage）：開公開範本版新視窗，等網站回
+  // 一鍵傳到網站（postMessage）：開公開小工具新視窗，等網站回
   // gsb-ready 後送單包 TSV（與複製全部逐字相同），等 gsb-ack 確認。
   // 只接受該 origin 且來源為自己開的 popup 的訊息；數據只在兩視窗
   // 之間傳，不上傳伺服器。逾時/被關/被擋退回複製貼表。
@@ -948,7 +948,7 @@
       setTimeout(() => { btn.textContent = label; }, 2600);
     });
     box.appendChild(btn);
-    // 傳到網站看：一鍵 postMessage 單包到公開範本版，不經試算表。
+    // 傳到網站看：一鍵 postMessage 單包到公開小工具，不經試算表。
     // tsv 與複製全部共用同一變數，逐字相同。
     const transferBtn = document.createElement('button');
     transferBtn.type = 'button';

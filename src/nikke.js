@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-10';
+  const GSB_VERSION = 'v2026.12.27-11';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -805,7 +805,7 @@
   }
 
 
-  // 一鍵傳到網站（postMessage）：開公開範本版新視窗，等網站回
+  // 一鍵傳到網站（postMessage）：開公開小工具新視窗，等網站回
   // gsb-ready 後送單包 TSV（與複製全部逐字相同），等 gsb-ack 確認。
   // 只接受該 origin 且來源為自己開的 popup 的訊息；數據只在兩視窗
   // 之間傳，不上傳伺服器。逾時/被關/被擋退回複製貼表。
@@ -993,7 +993,7 @@
     '<button id="gsb-copy-all" disabled>複製全部</button>' +
     '<button id="gsb-transfer" disabled>傳到網站看</button></div>' +
     '<div style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
-    '按「傳到網站看」直接把數據傳到公開範本版看，不經試算表；' +
+    '按「傳到網站看」直接把數據傳到公開小工具看，不經試算表；' +
     '或複製後貼到試算表「資料」分頁的 <b>A1</b>（含表頭）。' +
     '單包 A:X 共 24 欄，一名角色一列，含戰力／突破／收藏品／裝備／' +
     '技能／造型編號與 12 欄詞條。本程式只讀取資料，不會更改任何設定。</div></div>' +
