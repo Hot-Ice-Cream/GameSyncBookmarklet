@@ -139,7 +139,7 @@ CHUNITHM NET / Shifty Pad），不送出任何請求；錯誤頁面／未登入�
 - `node build.mjs`：產生 `install.html`。
 - 測試：`node --test test/maimai.test.mjs test/chunithm.test.mjs test/nikke.test.mjs test/loader.test.mjs`
   （fixture 依 Python parser 預期手工組；2026-12-27 熱更新版
-  四檔合計 29 項全過，含 loader URL/兩路備援/失敗訊息/版本一致）。
+  四檔合計 30 項全過，含 loader URL/兩路備援/失敗訊息/版本一致）。
 
 ## 未實測（需真實登入驗證）
 
@@ -164,5 +164,8 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-7），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-8），每次更新遞增並回報。
+v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開範本
+網站連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
+卡片下方既有連結保留。
 書籤本身不含任何個人資料或試算表 ID。
