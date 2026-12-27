@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-20';
+  const GSB_VERSION = 'v2026.12.27-21';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -839,7 +839,7 @@
   // base64url 編碼，同分頁跳轉小工具 '#gsb-data=v1.' + 編碼；
   // 網站解壓解析快取後 history.replaceState 清回乾淨網址。
   // 壓縮不支援或 URL 超過上限，退回複製後開啟 #gsb-paste。
-  var MOBILE_DATA_MAX_URL_LENGTH = 30000;
+  var MOBILE_DATA_MAX_URL_LENGTH = 100000;
   function gsbBytesToBase64Url(bytes) {
     var binary = '';
     for (var i = 0; i < bytes.length; i += 0x8000) {
