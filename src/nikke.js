@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-19';
+  const GSB_VERSION = 'v2026.12.27-20';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -816,8 +816,8 @@
   const TRANSFER_URL = 'https://hot-ice-cream.github.io/NikkeListPublic/#gsb-transfer';
   const TRANSFER_TIMEOUT_MS = 15000;
 
-  // 手機新分頁常斷 opener，postMessage 傳不過去；手機改先複製
-  // 單包到剪貼簿，再開小工具由使用者按「貼上匯入」長按貼上。
+  // 手機新分頁常斷 opener，postMessage 傳不過去；手機改網址
+  // 帶壓縮資料同分頁跳轉（見下），不支援/太長退回複製貼上。
   // 桌面維持原本 postMessage 一鍵傳輸不變。
   const MOBILE_TRANSFER_URL = TRANSFER_URL.replace('#gsb-transfer', '#gsb-paste');
   function isMobileDevice(info) {
@@ -835,26 +835,108 @@
     return (d.innerWidth || 0) > 0 && d.innerWidth <= 820
       && ((d.maxTouchPoints || 0) > 0 || !!d.coarsePointer);
   }
-  async function startMobileTransfer(tsv, onStatus, env) {
+    // 手機網址帶資料協定（v-20）：單包 TSV 以 deflate-raw 壓縮、
+  // base64url 編碼，同分頁跳轉小工具 '#gsb-data=v1.' + 編碼；
+  // 網站解壓解析快取後 history.replaceState 清回乾淨網址。
+  // 壓縮不支援或 URL 超過上限，退回複製後開啟 #gsb-paste。
+  var MOBILE_DATA_MAX_URL_LENGTH = 30000;
+  function gsbBytesToBase64Url(bytes) {
+    var binary = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function gsbBase64UrlToBytes(text) {
+    var b64 = String(text).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var binary = atob(b64);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+  function gsbTransformBytes(bytes, StreamCtor) {
+    var stream = new StreamCtor('deflate-raw');
+    var writer = stream.writable.getWriter();
+    var reader = stream.readable.getReader();
+    var chunks = [];
+    var total = 0;
+    var writing = writer.write(bytes).then(function () { return writer.close(); });
+    function read() {
+      return reader.read().then(function (result) {
+        if (result.done) return null;
+        chunks.push(result.value);
+        total += result.value.length;
+        return read();
+      });
+    }
+    return Promise.all([writing, read()]).then(function () {
+      var out = new Uint8Array(total);
+      var offset = 0;
+      chunks.forEach(function (chunk) { out.set(chunk, offset); offset += chunk.length; });
+      return out;
+    });
+  }
+  function encodeGsbData(tsv, env) {
     env = env || {};
-    const copy = env.copyText || (async () => false);
-    const openWindow = env.openWindow || ((u) => window.open(u, '_blank'));
-    onStatus('複製全部資料中…');
-    let copied = false;
-    try { copied = !!(await copy(tsv)); } catch (e) { copied = false; }
-    if (!copied) {
-      onStatus('複製失敗，未開啟小工具。請按「複製全部」手動複製，'
-        + '再開啟小工具按「貼上匯入」。');
-      return { copied: false, opened: false, popup: null };
+    var CS = 'CompressionStream' in env ? env.CompressionStream
+      : (typeof CompressionStream !== 'undefined' ? CompressionStream : null);
+    if (!CS || typeof TextEncoder === 'undefined' || typeof btoa === 'undefined') {
+      return Promise.reject(new Error('compression unsupported'));
     }
-    const popup = openWindow(MOBILE_TRANSFER_URL);
-    if (!popup) {
-      onStatus('已複製全部資料 ✓ 新分頁被擋下了，請手動開啟小工具，'
-        + '再按「貼上匯入」長按貼上。');
-      return { copied: true, opened: false, popup: null };
+    return gsbTransformBytes(new TextEncoder().encode(String(tsv)), CS)
+      .then(gsbBytesToBase64Url);
+  }
+  function decodeGsbData(encoded, env) {
+    env = env || {};
+    var DS = 'DecompressionStream' in env ? env.DecompressionStream
+      : (typeof DecompressionStream !== 'undefined' ? DecompressionStream : null);
+    if (!DS || typeof TextDecoder === 'undefined' || typeof atob === 'undefined') {
+      return Promise.reject(new Error('decompression unsupported'));
     }
-    onStatus('已複製全部資料 ✓ 已開啟小工具，請在網站按「貼上匯入」，再長按貼上。');
-    return { copied: true, opened: true, popup };
+    var text = String(encoded).replace(/^v1\./, '');
+    return gsbTransformBytes(gsbBase64UrlToBytes(text), DS)
+      .then(function (bytes) { return new TextDecoder().decode(bytes); });
+  }
+  function buildMobileDataUrl(tsv, env) {
+    env = env || {};
+    var limit = env.maxUrlLength || MOBILE_DATA_MAX_URL_LENGTH;
+    return encodeGsbData(tsv, env).then(function (encoded) {
+      var url = TRANSFER_URL.replace('#gsb-transfer', '#gsb-data=v1.' + encoded);
+      return url.length > limit ? null : url;
+    }, function () { return null; });
+  }
+  function startMobileTransfer(tsv, onStatus, env) {
+    env = env || {};
+    var copy = env.copyText || function () { return Promise.resolve(false); };
+    var openWindow = env.openWindow || function (u) { return window.open(u, '_blank'); };
+    var navigate = env.navigate || function (u) { window.location.href = u; };
+    onStatus('準備傳到網站…');
+    return buildMobileDataUrl(tsv, env).then(function (url) {
+      if (url) {
+        onStatus('正在開啟小工具…');
+        navigate(url);
+        return { mode: 'url', url: url, copied: false, opened: true, popup: null };
+      }
+      onStatus('網址帶資料不支援或資料太長，改複製全部資料…');
+      return Promise.resolve().then(function () { return copy(tsv); })
+        .then(function (ok) { return !!ok; }, function () { return false; })
+        .then(function (copied) {
+          if (!copied) {
+            onStatus('複製失敗，未開啟小工具。請按「複製全部」手動複製，' +
+              '再開啟小工具按「貼上匯入」。');
+            return { mode: 'copy', copied: false, opened: false, popup: null };
+          }
+          var popup = openWindow(MOBILE_TRANSFER_URL);
+          if (!popup) {
+            onStatus('已複製全部資料 ✓ 新分頁被擋下了，請手動開啟小工具，' +
+              '再按「貼上匯入」長按貼上。');
+            return { mode: 'copy', copied: true, opened: false, popup: null };
+          }
+          onStatus('已複製全部資料 ✓ 已開啟小工具，請在網站按「貼上匯入」，再長按貼上。');
+          return { mode: 'copy', copied: true, opened: true, popup: popup };
+        });
+    });
   }
   function startTransfer(tsv, onStatus, env) {
     env = env || {};
@@ -961,7 +1043,8 @@
     SHIFTY_PAD_HOME_URL,
     TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL,
     TRANSFER_TIMEOUT_MS, startTransfer,
-    MOBILE_TRANSFER_URL, isMobileDevice, startMobileTransfer,
+    MOBILE_TRANSFER_URL, MOBILE_DATA_MAX_URL_LENGTH, encodeGsbData,
+    decodeGsbData, buildMobileDataUrl, isMobileDevice, startMobileTransfer,
   };
   if (typeof window !== 'undefined') window.__GSB_NIKKE__ = api;
   if (globalThis.__GSB_TEST__) return;
@@ -1067,15 +1150,15 @@
     'border-radius:8px;padding:12px;cursor:pointer;font-size:14px';
   btnTransfer.style.cssText = 'background:#177245;color:#fff;border:none;' +
     'border-radius:8px;padding:12px;cursor:pointer;font-size:14px;font-weight:700';
-  // 傳到網站看：桌面 postMessage；手機先複製再開小工具貼上匯入。
+  // 傳到網站看：桌面 postMessage；手機網址帶資料跳轉，退回複製貼上。
   // tsv 與複製全部同一份 state.packTSV。
   const mobile = isMobileDevice();
   if (mobile) {
-    btnTransfer.textContent = '複製並開啟小工具';
+    btnTransfer.textContent = '傳到網站看';
     const hint = panel.querySelector('#gsb-copy-hint');
     if (hint) {
-      hint.textContent = '手機版按「複製並開啟小工具」：先複製全部資料，'
-        + '再到小工具按「貼上匯入」長按貼上；或複製後貼到試算表「資料」'
+      hint.textContent = '手機版按「傳到網站看」直接跳到小工具，網站讀完清掉網址資料；'
+        + '不支援時自動改複製貼上，或複製後貼到試算表「資料」'
         + '分頁的 A1（含表頭）。本程式只讀取資料，不會更改任何設定。';
     }
   }

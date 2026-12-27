@@ -50,12 +50,20 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
    `ok` 顯示「已傳到網站」；`ok:false` 顯示網站錯誤
    （`error`/`message`）；15 秒逾時或 popup 被關顯示傳輸未完成、
    請改用複製貼表。監聽器與計時器用完移除，不重複傳送。
-4. 手機（v2026.12.27-19）：新分頁常斷 opener、postMessage 傳不過去，
-   面板偵測手機（UA／觸控＋窄寬／iPad 桌面模式）後按鈕改
-   「複製並開啟小工具」：點擊先同步複製單包到剪貼簿（execCommand，
-   失敗退 Clipboard API），再開小工具 `#gsb-paste`，面板提示到網站
-   按「貼上匯入」長按貼上；複製失敗不開站、提示手動複製，
-   新分頁被擋提示手動開啟小工具。桌面 postMessage 流程不變。
+4. 手機（v2026.12.27-20，取代 -19 複製流程為主）：新分頁常斷
+   opener、postMessage 傳不過去，面板偵測手機（UA／觸控＋窄寬／
+   iPad 桌面模式）後按「傳到網站看」走網址帶資料協定：單包 TSV
+   以 `CompressionStream('deflate-raw')` 壓縮、base64url 編碼
+   （無 padding），同分頁跳轉小工具 URL + `#gsb-data=v1.` + 編碼；
+   網站以 `DecompressionStream('deflate-raw')` 解壓還原 TSV、
+   解析快取後 `history.replaceState` 清回乾淨網址（分享網址
+   不帶成績）。壓縮不支援或 URL 超過約 30000 字元，退回 -19
+   流程：先複製單包到剪貼簿，再開小工具 `#gsb-paste` 按
+   「貼上匯入」長按貼上；複製失敗不開站、提示手動複製。
+   「複製全部」保留備援。桌面 postMessage 流程不變。
+   真實規模估算（2026-12-27 測試表 TSV 以 JS CompressionStream
+   壓縮）：maimai 編碼 62687 字元（URL 62749，超過上限退回複製）、
+   CHUNITHM 編碼 15715（URL 15779）、妮姬編碼 5839（URL 5900）。
 5. 安全：數據只在玩家瀏覽器的兩個視窗之間傳，不上傳伺服器；
    書籤只認公開小工具 origin 與自己開的視窗，網站端亦應只接受
    對應遊戲網站來源。網站接收端由三個公開小工具各自實作，
@@ -213,7 +221,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-18），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-20），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
@@ -248,3 +256,9 @@ v2026.12.27-18 maimai 達成率輸出拿掉 % 號：單包全曲成績與
 詳細版各難度改純數字四位小數（如 100.9166），貼試算表不會被
 百分比格式只顯示兩位、尾數看起來變 00；內部解析仍認 NET 的
 % 文字，中二/妮姬功能不變。
+v2026.12.27-19 手機傳網站改複製後開小工具貼上匯入（新分頁
+斷 opener 的替代流程），桌面 postMessage 不變。
+v2026.12.27-20 手機改網址帶資料：單包 TSV deflate-raw 壓縮＋
+base64url，同分頁跳小工具 `#gsb-data=v1.…`，網站讀完清網址；
+不支援或 URL 超過約 30000 字元退回 -19 複製流程（maimai
+真實規模 URL 約 62.7k 字元會退回，中二/妮姬可走網址）。
