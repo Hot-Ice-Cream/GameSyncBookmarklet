@@ -50,17 +50,23 @@
   endpoint 名稱、掃 storage/cookie/IndexedDB；候選全部納入交叉組合
   （排除 *_uuid／compareAge 雜訊，li_openid/openid/li_uid/intl_ubid
   都試，area 以 nikke_area_id＞area_id＞target_*＞region 排序）並加
-  型別變體（純數字字串↔數字），上限 24 組、間隔 700ms 唯讀驗證，
-  已試過的 payload 全程去重。hook 只有在 body 含本名
-  intl_open_id+nikke_area_id（exact）時才解除等待，別名/猜測組合
-  只進候選池。候選與自動點重新整理都失敗後，開同源清單頁 popup
-  新視窗輪詢掛 hook 攔它載入時的 exact 身份（約 15 秒逾時、被擋
-  退回手動指示，擷取到自動關閉）。面板診斷只顯示欄位名與
+  型別變體（純數字字串↔數字，已知正確型態 open=字串、area=整數
+  優先），初始上限 24 組、間隔 700ms 唯讀驗證，已試過的 payload
+  全程去重。等待期間（自動觸發／popup／手動操作）hook 收集到新
+  候選值時 debounce 後自動試未試新組合（總上限 40 組），成功自動
+  繼續；body 含本名 intl_open_id+nikke_area_id（exact）優先試。
+  候選與自動點重新整理都失敗後，面板顯示「開新視窗擷取身份」
+  按鈕，使用者點擊 handler 內同步 window.open 同源清單頁，再輪詢
+  掛 hook 攔它載入時的 exact 身份（約 15 秒逾時可再按，擷取到
+  自動關閉）；手動操作指示保留為備案。面板診斷只顯示欄位名與
   endpoint 名稱，不含身份值。
-  2026-12-27 15:30 真實登入實測（舊版）：只試 open 前 3 × area 前 3
-  共 9 組全回 1301000 InvalidUid；自動重新整理觸發 14 個 API 請求
-  但沒有 GetUserCharacters（清單可能快取）。新版待使用者複測，
-  尚未驗證真實登入能抓通。
+  2026-12-27 真實登入實測：15:30 舊版只試 open 前 3 × area 前 3
+  共 9 組全回 1301000 InvalidUid，頁面不打 GetUserCharacters
+  （清單可能快取）；15:39 修復第一輪複測：storage 無 area 候選
+  （只有 region）初始嘗試回 1303001 param invalid，自動開 popup
+  被擋（不在使用者手勢內），手動操作後其他 endpoint 帶來
+  nikke_area_id 等新 area 候選但舊流程只等 exact、從未試新組合。
+  第二輪（v2026.12.27-4）待使用者複測，尚未驗證真實登入能抓通。
 
 三支在錯誤網站或錯誤路徑按書籤，面板直接給「前往…網站」按鈕（maimai DX NET /
 CHUNITHM NET / Shifty Pad），不送出任何請求。
@@ -75,13 +81,13 @@ CHUNITHM NET / Shifty Pad），不送出任何請求。
   抓分邏輯與單包輸出分離，之後 OAuth 一鍵寫表可沿用。
 - `node build.mjs`：產生 `install.html`。
 - 測試：`node --test test/maimai.test.mjs test/chunithm.test.mjs test/nikke.test.mjs`
-  （fixture 依 Python parser 預期手工組；2026-12-27 妮姬身份修復版
-  妮姬 22 項全過，maimai／CHUNITHM 測試檔亦全過）。
+  （fixture 依 Python parser 預期手工組；2026-12-27 身份修復第二輪
+  三支合計 25 項全過）。
 
 ## 未實測（需真實登入驗證）
 
-妮姬 2026-12-27 15:30 真實登入實測失敗（InvalidUid，見上），
-身份修復版（擴大候選＋型別變體＋exact hook＋popup 擷取）待複測；
+妮姬 2026-12-27 15:30／15:39 真實登入實測失敗（見上），
+身份修復第二輪 v2026.12.27-4（新候選自動試＋popup 按鈕）待複測；
 maimai／CHUNITHM 單包版還沒在真實登入狀態跑過：NET 實際 HTML 與
 parser 假設是否一致、CHUNITHM token 流程、面板與剪貼簿表現、
 貼進 Sheets 後單引號與百分比呈現、CHUNITHM 大書籤拖放/同步。
@@ -101,5 +107,5 @@ parser 假設是否一致、CHUNITHM token 流程、面板與剪貼簿表現、
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-3），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-4），每次更新遞增並回報。
 書籤本身不含任何個人資料或試算表 ID。

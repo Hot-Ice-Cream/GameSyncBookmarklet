@@ -27,20 +27,24 @@
  *      intl_ubid / uid…，nikke_area_id / area_id / region…，排除
  *      *_uuid 與 compareAge 等雜訊），全部納入交叉組合並加型別變體
  *      （純數字字串↔數字），上限 24 組逐一以 GetUserCharacters 唯讀
- *      驗證、已試過的 payload 全程去重不重試。
+ *      驗證、已試過的 payload 全程去重不重試。已知正確型態：
+ *      intl_open_id 是字串、nikke_area_id 是整數，排序優先此型態。
  *      2026-12-27 15:30 真實登入實測：舊版只試 open 前 3 × area 前 3
  *      共 9 組全回 1301000 InvalidUid；自動點重新整理觸發 14 個 API
  *      請求但沒有 GetUserCharacters（清單可能快取），攔不到本名請求。
  *   2. 一開始就掛 fetch / XHR / sendBeacon hook：任何 api POST 都收集
- *      候選欄位與 endpoint 名稱，但只有 body 含本名
- *      intl_open_id + nikke_area_id（exact）時才解除等待繼續；
- *      猜測組合不再冒充擷取結果。自動點重新整理圖示與篩選切換
- *      觸發頁面重抓。
- *   3. 候選驗證與自動觸發都失敗後，開同源妮姬清單頁 popup 新視窗，
- *      輪詢在 popup 文件上掛 hook，攔它載入時自己發出的
- *      GetUserCharacters exact 身份（比照 Python 載入前監聽）；
- *      擷取到就關 popup 繼續，逾時約 15 秒或 popup 被擋就退回
- *      手動指示。身份只留記憶體，不顯示、不儲存、不外傳。
+ *      候選欄位與 endpoint 名稱。等待期間（自動觸發／popup／手動
+ *      操作）只要收集到新的候選值，debounce 後就自動試新出現的
+ *      未試組合（總上限 40 組、700ms 間隔），成功自動繼續；
+ *      15:39 實測手動操作後其他 endpoint 帶來 nikke_area_id 等
+ *      新 area 候選，舊流程只等 exact 從未試這些新組合。body 含
+ *      本名 intl_open_id + nikke_area_id（exact）時優先試它。
+ *   3. 候選驗證與自動觸發都失敗後，面板顯示「開新視窗擷取身份」
+ *      按鈕，使用者點擊的 handler 內同步 window.open 同源清單頁
+ *      （自動開不在使用者手勢內會被擋，15:39 實測 popup=blocked），
+ *      再輪詢在 popup 文件上掛 hook 攔它載入時的 exact 身份；
+ *      擷取到就關 popup 繼續，逾時約 15 秒可再按一次。手動操作
+ *      指示保留為備案。身份只留記憶體，不顯示、不儲存、不外傳。
  *      注意：重新整理頁面會清掉書籤程式與 hook，請用站內切換頁面觸發。
  */
 (() => {
@@ -506,9 +510,14 @@
   }
 
   function addCandidate(list, field, value, rank) {
-    const key = String(value);
-    if (list.some((c) => String(c.value) === key)) return;
+    // 型別也算不同候選：nikke_area_id 整數 3 與字串 "3" 都要留，
+    // 已知正確型態是整數，字串先被收集時不能把整數擋掉（反之亦然）。
+    const key = typeof value + ':' + String(value);
+    if (list.some((c) => typeof c.value + ':' + String(c.value) === key)) {
+      return false;
+    }
     list.push({ field: String(field), value, rank });
+    return true;
   }
 
   // 遞迴收集候選：物件/陣列/JSON 字串（多層）/storage key=value 都處理。
@@ -560,20 +569,22 @@
     return result;
   }
 
+  // 回傳新增候選值個數：hook 靠它判斷「有新候選」要自動試新組合。
   function mergeCandidates(target, source) {
-    if (!source) return target;
+    if (!source) return 0;
+    let added = 0;
     for (const c of source.openIds || []) {
-      addCandidate(target.openIds, c.field, c.value, c.rank);
+      if (addCandidate(target.openIds, c.field, c.value, c.rank)) added += 1;
     }
     for (const c of source.areaIds || []) {
-      addCandidate(target.areaIds, c.field, c.value, c.rank);
+      if (addCandidate(target.areaIds, c.field, c.value, c.rank)) added += 1;
     }
     for (const name of source.fieldNames || []) {
       if (!target.fieldNames.includes(name)) target.fieldNames.push(name);
     }
     target.openIds.sort((a, b) => a.rank - b.rank);
     target.areaIds.sort((a, b) => a.rank - b.rank);
-    return target;
+    return added;
   }
 
   // 型別變體：純數字字串→數字、整數→字串（API 可能嚴格比對型別）。
@@ -649,41 +660,47 @@
     }
   }
 
-  // 組驗證用 payload 清單（唯讀 GetUserCharacters 逐一試，上限 24 組、
-  // 間隔 700ms）：
+  // 組驗證用 payload 清單（唯讀 GetUserCharacters 逐一試、間隔 700ms）：
   // - open / area 候選全部納入（舊版只取前 3×3，正確值在後面就全滅），
-  //   依 rank 總和排序；同分原值優先、型別變體排後（變體只比同組合
-  //   原值晚一點試，不會被排到清單尾巴試不到）。
+  //   依 rank 總和排序。
+  // - 已知正確型態 intl_open_id=str、nikke_area_id=int（2026-12-17
+  //   Python log），型態不符加重罰分：area 字串（如 region "HMT"）
+  //   排在所有整數 area 之後、open 數字排在字串之後；型別變體因此
+  //   會比原值先試到正確型態那組。
   // - 沒有 area 候選時，對每個 open 候選試小整數 area 1–5 與 TW
   //   （Python config 只有地區代碼 TW、無 numeric 對照表，這是文件化
   //   fallback 試序，試錯只會回 param invalid，不改任何資料）。
+  // - 初始清單上限 24 組；等待期間新候選觸發的後續嘗試總上限 40 組
+  //   （buildUntriedIdentityAttempts 過濾已試、只回未試的新組合）。
   const AREA_FALLBACKS = [1, 2, 3, 4, 5, 'TW'];
   const MAX_IDENTITY_ATTEMPTS = 24;
-  function buildIdentityAttempts(candidates) {
+  const MAX_TOTAL_IDENTITY_ATTEMPTS = 40;
+  function buildIdentityAttempts(candidates, maxAttempts) {
+    const limit = maxAttempts == null
+      ? MAX_IDENTITY_ATTEMPTS : maxAttempts;
     const opens = (candidates && candidates.openIds) || [];
     const areas = (candidates && candidates.areaIds) || [];
-    if (!opens.length) return [];
+    if (!opens.length || limit <= 0) return [];
     const areaList = areas.length
       ? areas
       : AREA_FALLBACKS.map((value, i) => ({ field: '(fallback)', value, rank: i }));
     const entries = [];
     let seq = 0;
+    const pushEntry = (o, a, openId, areaId) => {
+      const score = (o.rank + a.rank) * 4 +
+        (typeof openId === 'string' ? 0 : 15) +
+        (typeof areaId === 'number' ? 0 : 30);
+      entries.push({ openId, areaId, score, seq: seq++ });
+    };
     for (const o of opens) {
       for (const a of areaList) {
-        const base = (o.rank + a.rank) * 2;
         const openVariant = typeVariantValue(o.value);
         const areaVariant = typeVariantValue(a.value);
-        entries.push({ openId: o.value, areaId: a.value, score: base, seq: seq++ });
-        if (openVariant != null) {
-          entries.push({ openId: openVariant, areaId: a.value, score: base + 1, seq: seq++ });
-        }
-        if (areaVariant != null) {
-          entries.push({ openId: o.value, areaId: areaVariant, score: base + 1, seq: seq++ });
-        }
+        pushEntry(o, a, o.value, a.value);
+        if (openVariant != null) pushEntry(o, a, openVariant, a.value);
+        if (areaVariant != null) pushEntry(o, a, o.value, areaVariant);
         if (openVariant != null && areaVariant != null) {
-          entries.push({
-            openId: openVariant, areaId: areaVariant, score: base + 2, seq: seq++,
-          });
+          pushEntry(o, a, openVariant, areaVariant);
         }
       }
     }
@@ -696,9 +713,19 @@
       if (seen.has(key)) continue;
       seen.add(key);
       attempts.push(payload);
-      if (attempts.length >= MAX_IDENTITY_ATTEMPTS) break;
+      if (attempts.length >= limit) break;
     }
     return attempts;
+  }
+
+  // 等待期間收集到新候選時要試的清單：全部組合扣掉已試過的，
+  // 只留未試、最多 limit 組（呼叫端以總上限 40 扣已試數算 limit）。
+  function buildUntriedIdentityAttempts(candidates, triedKeys, limit) {
+    if (limit != null && limit <= 0) return [];
+    const tried = triedKeys || new Set();
+    return buildIdentityAttempts(candidates, 400)
+      .filter((payload) => !tried.has(identityPayloadKey(payload)))
+      .slice(0, limit == null ? MAX_TOTAL_IDENTITY_ATTEMPTS : limit);
   }
 
   // API POST（與 Python browser_post 相同）：JSON body、credentials include。
@@ -798,6 +825,7 @@
     collectIdentityCandidates,
     mergeCandidates,
     buildIdentityAttempts,
+    buildUntriedIdentityAttempts,
     typeVariantValue,
     identityPayloadKey,
     exactIdentityFromValue,
@@ -805,6 +833,7 @@
     openFieldRank,
     areaFieldRank,
     MAX_IDENTITY_ATTEMPTS,
+    MAX_TOTAL_IDENTITY_ATTEMPTS,
     validOpenValue,
     validAreaValue,
     makeApiPost,
@@ -825,6 +854,22 @@
     identityWaiters: [],
     triedPayloadKeys: new Set(), // 已驗證過的 payload 全程去重、不重試
     popupWindow: null,
+    // 身份嘗試引擎：新候選/exact 進來就排程自動試（debounce＋佇列，
+    // 旗標防併發重入）；成功後 identitySuccess 解除所有等待。
+    attemptsEnabled: false,
+    attemptLimit: MAX_IDENTITY_ATTEMPTS, // 初始 24，等待期放寬到總上限 40
+    attemptRunning: false,
+    attemptQueued: false,
+    attemptPromise: null,
+    attemptDebounceTimer: null,
+    lastAttemptAt: 0,
+    lastError: null,
+    priorityPayloads: [], // exact / 掃描到的完整身份，優先試
+    identitySuccess: null, // {data, identity}
+    identityFatalError: null, // authError 等不可繼續的錯誤
+    successWaiters: [],
+    waitingForUser: false, // popup 按鈕＋手動指示階段
+    popupBlockedHint: false,
     // 診斷資訊（只記 key 名稱、endpoint 名稱與計數，絕不顯示身份值）
     diag: {
       storageKeys: [], cookieNames: [], idbNames: [], sources: [],
@@ -857,6 +902,11 @@
     'font-size:18px;cursor:pointer" aria-label="關閉">✕</button></div>' +
     '<div id="gsb-status" style="margin:10px 0;white-space:pre-wrap">準備中…</div>' +
     '<div id="gsb-goto" style="margin:8px 0"></div>' +
+    '<div id="gsb-popup-action" style="margin:8px 0;display:none">' +
+    '<button id="gsb-popup-btn">開新視窗擷取身份</button>' +
+    '<div style="margin-top:6px;color:#c6cdd9;font-size:13px">' +
+    '會開一個新的妮姬清單視窗，請不要關閉它，擷取到會自動關閉並繼續。' +
+    '</div></div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
     '<button id="gsb-copy-all" disabled>複製全部</button></div>' +
     '<div style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
@@ -872,10 +922,25 @@
   const statusEl = panel.querySelector('#gsb-status');
   const warningsEl = panel.querySelector('#gsb-warnings');
   const btnCopyAll = panel.querySelector('#gsb-copy-all');
+  const popupActionEl = panel.querySelector('#gsb-popup-action');
+  const btnPopup = panel.querySelector('#gsb-popup-btn');
+  btnPopup.style.cssText = 'background:#3b82f6;color:#fff;border:none;' +
+    'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px';
+  // popup 必須在使用者點擊的 handler 內同步 window.open，
+  // await 之後才開會被瀏覽器擋（2026-12-27 15:39 實測 blocked）。
+  btnPopup.addEventListener('click', () => {
+    openPopupCaptureFromGesture();
+  });
   btnCopyAll.style.cssText = 'background:#3b82f6;color:#fff;border:none;' +
     'border-radius:8px;padding:8px 12px;cursor:pointer;font-size:14px';
   panel.querySelector('#gsb-close').addEventListener('click', () => {
     state.cancelled = true;
+    if (state.attemptDebounceTimer) {
+      clearTimeout(state.attemptDebounceTimer);
+      state.attemptDebounceTimer = null;
+    }
+    const successWaiters = state.successWaiters.splice(0);
+    for (const resolve of successWaiters) resolve(null);
     if (state.popupWindow) {
       try { state.popupWindow.close(); } catch (e) { /* 已關閉 */ }
       state.popupWindow = null;
@@ -885,6 +950,27 @@
   });
 
   function setStatus(text) { statusEl.textContent = text; }
+  function showPopupButton() { popupActionEl.style.display = ''; }
+  function hidePopupButton() { popupActionEl.style.display = 'none'; }
+  // 等待階段（popup 按鈕＋手動指示）的狀態文案；嘗試進行中不覆蓋進度。
+  function renderWaitingStatus() {
+    if (!state.waitingForUser || state.identitySuccess ||
+        state.cancelled || state.attemptRunning) return;
+    setStatus('還沒取得玩家身份參數（intl_open_id / nikke_area_id）。\n' +
+      '可以按上方「開新視窗擷取身份」，或依序手動試' +
+      '（不要重新整理頁面，重新整理會清掉本程式）：\n' +
+      '1. 點篩選列「III」右邊的循環箭頭（重新整理圖示）\n' +
+      '2. 點任一妮姬卡片進詳情，再點左上「<」回清單\n' +
+      '3. 點左下房子圖示回首頁，再進「妮姬圖鑑」清單\n' +
+      '操作後若出現新的候選欄位，會自動嘗試新組合，不用再按什麼；' +
+      '成功會自動繼續。' +
+      (state.popupBlockedHint
+        ? '\n新視窗被瀏覽器擋下了，請允許 blablalink.com 的彈出視窗後再按一次按鈕。'
+        : '') +
+      (state.lastError
+        ? '\n（上一次嘗試結果：' + state.lastError.message + '）' : ''));
+    renderDiag();
+  }
   function showGotoLink(label) {
     const box = panel.querySelector('#gsb-goto');
     box.innerHTML = '';
@@ -1080,16 +1166,167 @@
     return best;
   }
 
-  // 擷取到 exact 身份時解除等待（主頁 hook 與 popup hook 共用）。
+  // 擷取到 exact 身份（主頁 hook 與 popup hook 共用）：排進優先嘗試，
+  // 引擎立刻試它，成功才解除等待。已擷取且尚未試過的不覆蓋。
   function noteCapturedIdentity(identity) {
-    if (!isCompleteIdentity(identity) || state.capturedIdentity) return false;
+    if (!isCompleteIdentity(identity)) return false;
+    const key = identityPayloadKey(identity);
+    if (state.capturedIdentity &&
+        identityPayloadKey(state.capturedIdentity) === key) return false;
+    if (state.capturedIdentity &&
+        !state.triedPayloadKeys.has(
+          identityPayloadKey(state.capturedIdentity))) return false;
     state.capturedIdentity = {
       intl_open_id: identity.intl_open_id,
       nikke_area_id: identity.nikke_area_id,
     };
+    if (!state.triedPayloadKeys.has(key)) {
+      state.priorityPayloads.push(state.capturedIdentity);
+    }
     const waiters = state.identityWaiters.splice(0);
     for (const resolve of waiters) resolve(state.capturedIdentity);
+    scheduleCandidateAttempts(0);
     return true;
+  }
+
+  function notifyIdentitySuccess(hit) {
+    if (!hit || state.identitySuccess) return;
+    state.identitySuccess = hit;
+    hidePopupButton();
+    const waiters = state.successWaiters.splice(0);
+    for (const resolve of waiters) resolve(hit);
+  }
+
+  function waitForIdentitySuccess(timeoutMs) {
+    if (state.identitySuccess) return Promise.resolve(state.identitySuccess);
+    if (state.cancelled || state.identityFatalError) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      let timer = null;
+      const waiter = (hit) => {
+        if (timer) clearTimeout(timer);
+        resolve(hit);
+      };
+      state.successWaiters.push(waiter);
+      if (timeoutMs) {
+        timer = setTimeout(() => {
+          const idx = state.successWaiters.indexOf(waiter);
+          if (idx >= 0) state.successWaiters.splice(idx, 1);
+          resolve(state.identitySuccess);
+        }, timeoutMs);
+      }
+    });
+  }
+
+  // 單組 payload 驗證：全程去重、700ms 間隔（全域節流）、
+  // param invalid / InvalidUid 都只記錄 lastError 繼續下一組，
+  // authError 才停（identityFatalError）。
+  async function tryPayload(payload) {
+    if (!isCompleteIdentity(payload)) return null;
+    const key = identityPayloadKey(payload);
+    if (state.triedPayloadKeys.has(key)) return null;
+    state.triedPayloadKeys.add(key);
+    const waitMs = state.lastAttemptAt
+      ? REQUEST_INTERVAL_MS - (Date.now() - state.lastAttemptAt) : 0;
+    if (waitMs > 0) await sleep(waitMs);
+    if (state.cancelled) return null;
+    state.lastAttemptAt = Date.now();
+    setStatus('嘗試以候選身份參數抓取角色清單中…（已試 ' +
+      state.triedPayloadKeys.size + '/' + MAX_TOTAL_IDENTITY_ATTEMPTS + '）');
+    try {
+      const data = await apiPost(CHARACTERS_URL, payload,
+        'GetUserCharacters');
+      return { data, identity: payload };
+    } catch (err) {
+      if (err.authError) {
+        state.identityFatalError = err;
+        const waiters = state.successWaiters.splice(0);
+        for (const resolve of waiters) resolve(null);
+        throw err;
+      }
+      state.lastError = err;
+      // exact 試過失敗就清掉，之後新的 exact 擷取才進得來
+      if (state.capturedIdentity &&
+          identityPayloadKey(state.capturedIdentity) === key) {
+        state.capturedIdentity = null;
+      }
+      return null;
+    }
+  }
+
+  // 嘗試引擎：優先 payload（exact/掃描）先試，再試未試候選組合
+  // （上限 attemptLimit）。執行中又有新候選進來只設 queued，
+  // 本輪結束自動再算未試組合，不併發重入。
+  function runCandidateAttempts() {
+    if (state.attemptRunning) {
+      state.attemptQueued = true;
+      return state.attemptPromise;
+    }
+    if (state.cancelled || state.identitySuccess ||
+        state.identityFatalError) return Promise.resolve(null);
+    state.attemptRunning = true;
+    state.attemptPromise = (async () => {
+      try {
+        while (!state.cancelled && !state.identitySuccess &&
+               !state.identityFatalError) {
+          state.attemptQueued = false;
+          let payloads = [];
+          while (state.priorityPayloads.length) {
+            const payload = state.priorityPayloads.shift();
+            if (!state.triedPayloadKeys.has(identityPayloadKey(payload))) {
+              payloads.push(payload);
+            }
+          }
+          if (!payloads.length) {
+            const remaining = state.attemptLimit -
+              state.triedPayloadKeys.size;
+            payloads = buildUntriedIdentityAttempts(
+              state.candidates, state.triedPayloadKeys, remaining);
+          }
+          if (!payloads.length) break;
+          for (const payload of payloads) {
+            if (state.cancelled || state.identitySuccess) break;
+            const hit = await tryPayload(payload);
+            if (hit) {
+              notifyIdentitySuccess(hit);
+              return hit;
+            }
+          }
+          // 本輪試完；若期間有新候選（queued）或還有未試組合，續跑
+          const remaining = state.attemptLimit -
+            state.triedPayloadKeys.size;
+          const more = buildUntriedIdentityAttempts(
+            state.candidates, state.triedPayloadKeys, remaining);
+          if (!state.attemptQueued && !state.priorityPayloads.length &&
+              !more.length) break;
+          if (!more.length && !state.priorityPayloads.length) break;
+        }
+        return state.identitySuccess;
+      } catch (err) {
+        // authError 已記在 identityFatalError；其他錯誤不讓排程爆掉
+        if (!state.identityFatalError) state.lastError = err;
+        return null;
+      } finally {
+        state.attemptRunning = false;
+        state.attemptPromise = null;
+        renderWaitingStatus();
+      }
+    })();
+    return state.attemptPromise;
+  }
+
+  // 新候選進來時 debounce 排程自動試（endpoint 連發時合併成一輪）。
+  function scheduleCandidateAttempts(delayMs) {
+    if (!state.attemptsEnabled || state.cancelled ||
+        state.identitySuccess || state.identityFatalError) return;
+    if (state.attemptDebounceTimer) {
+      clearTimeout(state.attemptDebounceTimer);
+    }
+    state.attemptDebounceTimer = setTimeout(() => {
+      state.attemptDebounceTimer = null;
+      runCandidateAttempts();
+    }, delayMs == null ? 600 : delayMs);
   }
 
   // 檢查一個 api POST：記 endpoint 名稱與次數、收集候選欄位；
@@ -1127,12 +1364,16 @@
             if (typeof v === 'string') raw[k] = v;
           }
         }
-        mergeCandidates(state.candidates, collectIdentityCandidates(raw));
+        const added = mergeCandidates(
+          state.candidates, collectIdentityCandidates(raw));
         state.diag.candidateFields =
           state.candidates.fieldNames.slice(0, 40);
         renderDiag();
         const exact = exactIdentityFromValue(raw);
         if (exact) noteCapturedIdentity(exact);
+        // 等待期間其他 endpoint 帶來新候選值（如 nikke_area_id）：
+        // 自動試新出現的未試組合，不再只等 exact（15:39 實測缺口）
+        if (added > 0) scheduleCandidateAttempts();
       })().catch(() => {});
     } catch (e) { /* hook 失敗不影響頁面原請求 */ }
   }
@@ -1208,27 +1449,10 @@
       state.diag.hookInstalled = false;
       const waiters = state.identityWaiters.splice(0);
       for (const resolve of waiters) resolve(null);
+      const successWaiters = state.successWaiters.splice(0);
+      for (const resolve of successWaiters) resolve(null);
     };
     renderDiag();
-  }
-
-  function waitForCapturedIdentity(timeoutMs) {
-    if (state.capturedIdentity) return Promise.resolve(state.capturedIdentity);
-    return new Promise((resolve) => {
-      let timer = null;
-      const waiter = (identity) => {
-        if (timer) clearTimeout(timer);
-        resolve(identity);
-      };
-      state.identityWaiters.push(waiter);
-      if (timeoutMs) {
-        timer = setTimeout(() => {
-          const idx = state.identityWaiters.indexOf(waiter);
-          if (idx >= 0) state.identityWaiters.splice(idx, 1);
-          resolve(state.capturedIdentity);
-        }, timeoutMs);
-      }
-    });
   }
 
   // 程式化觸發清單重抓（唯讀操作）：先點重新整理圖示（篩選列 III 右邊
@@ -1311,9 +1535,11 @@
     }
   }
 
+  // 自動點重新整理/篩選觸發頁面請求；新候選與 exact 都由引擎自動試，
+  // 這裡只等成功（或逾時進等待階段，背景嘗試繼續）。
   async function autoTriggerRefetch() {
     if (clickEl(findRefreshIcon(), 'refresh')) {
-      const hit = await waitForCapturedIdentity(3500);
+      const hit = await waitForIdentitySuccess(3500);
       if (hit) return hit;
     }
     const btnI = findByExactText('I');
@@ -1321,29 +1547,29 @@
     if (btnI && btnAll && clickEl(btnI, 'filter-I')) {
       await sleep(800);
       clickEl(btnAll, 'filter-ALL');
-      const hit = await waitForCapturedIdentity(3500);
+      const hit = await waitForIdentitySuccess(3500);
       if (hit) return hit;
     } else if (!btnI || !btnAll) {
       state.diag.autoClicks.push('filter-not-found');
       renderDiag();
     }
-    return state.capturedIdentity;
+    return state.identitySuccess;
   }
 
-  // Popup 擷取 fallback：開同源妮姬清單頁新視窗，輪詢在 popup 文件上
-  // 掛 hook，攔它載入時自己發出的 GetUserCharacters exact 身份
-  // （比照 Python 在載入前掛監聽）。同源才存取得到 popup 文件；
-  // about:blank 過渡期與每次換文件都重試、每份文件只掛一次。
-  // 擷取到就關 popup；逾時約 15 秒、被擋、被使用者關掉就退回手動指示。
-  // 唯讀：不改 popup 頁面設定、不點 popup 裡的任何東西。
-  async function captureIdentityViaPopup(timeoutMs) {
-    if (state.capturedIdentity) return state.capturedIdentity;
-    if (state.cancelled || state.popupWindow) return null;
-    setStatus('還沒取得玩家身份參數，接下來會開一個新的妮姬清單視窗，' +
-      '讓它自己載入並擷取身份參數。\n' +
-      '請不要關閉新視窗，擷取到會自動關閉並繼續；' +
-      '若瀏覽器擋下彈出視窗，會改用手動方式。');
-    renderDiag();
+  // Popup 擷取 fallback：使用者按面板按鈕，handler 內同步
+  // window.open 同源妮姬清單頁新視窗（自動開不在手勢內會被擋），
+  // 再輪詢在 popup 文件上掛 hook，攔它載入時自己發出的
+  // GetUserCharacters exact 身份（比照 Python 載入前監聽）與新候選。
+  // 同源才存取得到 popup 文件；about:blank 過渡期與每次換文件都
+  // 重試、每份文件只掛一次。擷取成功自動關 popup；逾時約 15 秒、
+  // 被擋、被使用者關掉都可再按一次。唯讀：不改 popup 設定、不點
+  // popup 裡的任何東西。
+  function openPopupCaptureFromGesture() {
+    if (state.cancelled || state.identitySuccess) return;
+    if (state.popupWindow) {
+      try { state.popupWindow.focus(); } catch (e) { /* 不強制聚焦 */ }
+      return;
+    }
     let popup = null;
     try {
       popup = window.open(NIKKE_LIST_URL, 'gsb-nikke-capture',
@@ -1351,30 +1577,43 @@
     } catch (e) { popup = null; }
     if (!popup) {
       state.diag.popup = 'blocked';
+      state.popupBlockedHint = true;
       renderDiag();
-      return null;
+      renderWaitingStatus();
+      return;
     }
+    state.popupBlockedHint = false;
     state.popupWindow = popup;
     state.diag.popup = 'opened';
+    btnPopup.disabled = true;
+    btnPopup.textContent = '新視窗擷取中…（不要關閉）';
     renderDiag();
     try { popup.focus(); } catch (e) { /* 不強制聚焦 */ }
+    monitorPopupCapture(popup, 15000);
+  }
+
+  async function monitorPopupCapture(popup, timeoutMs) {
     const hookedDocs = new WeakSet();
     const deadline = Date.now() + (timeoutMs || 15000);
     try {
       while (Date.now() < deadline) {
         if (state.cancelled) {
           state.diag.popup = 'cancelled';
-          return null;
+          return;
         }
-        if (state.capturedIdentity) {
+        if (state.identitySuccess) {
           state.diag.popup = 'captured';
-          return state.capturedIdentity;
+          return;
+        }
+        if (state.identityFatalError) {
+          state.diag.popup = 'error';
+          return;
         }
         let closed = false;
         try { closed = popup.closed; } catch (e) { closed = true; }
         if (closed) {
           state.diag.popup = 'closed';
-          return state.capturedIdentity;
+          return;
         }
         try {
           const doc = popup.document;
@@ -1385,12 +1624,14 @@
         } catch (e) { /* 過渡期或跨源瞬間存取不到，下一輪再試 */ }
         await sleep(25);
       }
-      state.diag.popup = state.capturedIdentity ? 'captured' : 'timeout';
-      return state.capturedIdentity;
+      state.diag.popup = state.identitySuccess ? 'captured' : 'timeout';
     } finally {
       try { if (!popup.closed) popup.close(); } catch (e) { /* 已關閉 */ }
       if (state.popupWindow === popup) state.popupWindow = null;
+      btnPopup.disabled = false;
+      btnPopup.textContent = '開新視窗擷取身份';
       renderDiag();
+      renderWaitingStatus();
     }
   }
 
@@ -1399,103 +1640,48 @@
     const scanned = await scanPageForIdentity();
     renderDiag();
 
-    let lastError = null;
-    // 全程去重：同一組 payload 只驗證一次（候選、自動觸發、popup、
-    // 手動擷取都走這裡）。回傳 null 代表已試過或驗證失敗（lastError
-    // 已記錄）；authError 直接往上丟。
-    const tryPayload = async (payload) => {
-      if (!isCompleteIdentity(payload)) return null;
-      const key = identityPayloadKey(payload);
-      if (state.triedPayloadKeys.has(key)) return null;
-      state.triedPayloadKeys.add(key);
-      try {
-        const data = await apiPost(CHARACTERS_URL, payload,
-          'GetUserCharacters');
-        return { data, identity: payload };
-      } catch (err) {
-        if (err.authError) throw err;
-        lastError = err;
-        return null;
-      }
-    };
-
-    // 驗證清單：hook 擷取的 exact 身份 → 掃描到的完整身份 →
-    // 候選欄位組合（全部候選＋型別變體，上限 24 組）逐一唯讀驗證。
-    const payloads = [];
-    const seenPayload = new Set();
-    const addPayload = (payload) => {
-      if (!isCompleteIdentity(payload)) return;
-      const key = identityPayloadKey(payload);
-      if (!seenPayload.has(key)) { seenPayload.add(key); payloads.push(payload); }
-    };
-    if (state.capturedIdentity) addPayload(state.capturedIdentity);
+    // 啟用嘗試引擎：exact/掃描完整身份優先，候選組合初始上限 24 組。
+    // 之後 hook 收集到新候選或 exact 都會自動排程試（總上限 40 組），
+    // 成功由 identitySuccess 解除各階段等待。
+    state.attemptsEnabled = true;
+    state.attemptLimit = MAX_IDENTITY_ATTEMPTS;
+    if (state.capturedIdentity) {
+      state.priorityPayloads.push(state.capturedIdentity);
+    }
     if (isCompleteIdentity(scanned)) {
-      addPayload({
+      state.priorityPayloads.push({
         intl_open_id: scanned.intl_open_id,
         nikke_area_id: scanned.nikke_area_id,
       });
     }
-    for (const payload of buildIdentityAttempts(state.candidates)) {
-      addPayload(payload);
-    }
-    // 候選清單本身也上限 24 組（exact/掃描身份排最前）
-    const queue = payloads.slice(0, MAX_IDENTITY_ATTEMPTS);
-    for (let i = 0; i < queue.length; i++) {
-      if (state.cancelled) throw new Error('已取消。');
-      if (i > 0) await sleep(REQUEST_INTERVAL_MS);
-      setStatus('嘗試以候選身份參數抓取角色清單中…（' +
-        (i + 1) + '/' + queue.length + '）');
-      const hit = await tryPayload(queue[i]);
-      if (hit) return hit;
-    }
-    // 候選驗證期間頁面若自己發出 exact 請求被 hook 擷取，先試它
-    if (state.capturedIdentity) {
-      const hit = await tryPayload(state.capturedIdentity);
-      if (hit) return hit;
-    }
-    // 候選驗證失敗：清掉擷取身份，之後只等新的 exact 擷取
-    state.capturedIdentity = null;
+    await runCandidateAttempts();
+    if (state.identitySuccess) return state.identitySuccess;
+    if (state.identityFatalError) throw state.identityFatalError;
+    if (state.cancelled) throw new Error('已取消。');
 
-    // 自動觸發頁面重抓清單，hook 擷取 exact 身份
+    // 放寬到總上限：初始嘗試期間或之後進來的新候選都試得到
+    state.attemptLimit = MAX_TOTAL_IDENTITY_ATTEMPTS;
+    scheduleCandidateAttempts(0);
+
+    // 自動觸發頁面重抓清單，hook 收集新候選/exact 由引擎自動試
     setStatus('還沒取得玩家身份參數，正在自動觸發清單重新載入…');
-    const auto = await autoTriggerRefetch();
-    if (auto) {
-      setStatus('已取得身份參數，抓取角色清單中…');
-      const hit = await tryPayload(auto);
-      if (hit) return hit;
-      state.capturedIdentity = null;
-    }
+    await autoTriggerRefetch();
+    if (state.identitySuccess) return state.identitySuccess;
+    if (state.identityFatalError) throw state.identityFatalError;
     if (state.cancelled) throw new Error('已取消。');
 
-    // Popup 擷取：開同源清單頁新視窗攔它載入時的 exact 身份
-    const popupIdentity = await captureIdentityViaPopup(15000);
-    if (popupIdentity) {
-      setStatus('已取得身份參數，抓取角色清單中…');
-      const hit = await tryPayload(popupIdentity);
-      if (hit) return hit;
-      state.capturedIdentity = null;
-    }
-    if (state.cancelled) throw new Error('已取消。');
-
-    // 手動觸發等待（最多三輪：擷取到的 exact 身份驗證失敗就再等下一次；
-    // 已試過的同一組不重試，直接再等新的擷取）
-    for (let round = 0; round < 3; round++) {
-      setStatus('還沒取得玩家身份參數（intl_open_id / nikke_area_id）。\n' +
-        '請依序試（不要重新整理頁面，重新整理會清掉本程式）：\n' +
-        '1. 點篩選列「III」右邊的循環箭頭（重新整理圖示）\n' +
-        '2. 點任一妮姬卡片進詳情，再點左上「<」回清單\n' +
-        '3. 點左下房子圖示回首頁，再進「妮姬圖鑑」清單\n' +
-        '偵測到頁面請求後會自動繼續。' +
-        (lastError ? '\n（上一次嘗試結果：' + lastError.message + '）' : ''));
-      renderDiag();
-      const identity = await waitForCapturedIdentity(0);
-      if (!identity || state.cancelled) throw new Error('已取消等待。');
-      setStatus('已取得身份參數，抓取角色清單中…');
-      const hit = await tryPayload(identity);
-      if (hit) return hit;
-      state.capturedIdentity = null;
-    }
-    throw lastError || new Error('無法取得玩家身份參數。');
+    // 等待階段：popup 按鈕（使用者手勢開窗）＋手動操作指示並行。
+    // 期間新候選自動試、exact 自動試，成功自動繼續，不再限輪次。
+    state.waitingForUser = true;
+    showPopupButton();
+    renderWaitingStatus();
+    const hit = await waitForIdentitySuccess(0);
+    state.waitingForUser = false;
+    hidePopupButton();
+    if (hit) return hit;
+    if (state.identityFatalError) throw state.identityFatalError;
+    throw new Error(state.cancelled ? '已取消等待。' :
+      (state.lastError ? state.lastError.message : '無法取得玩家身份參數。'));
   }
 
   async function run() {
