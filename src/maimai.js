@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-17';
+  var GSB_VERSION = 'v2026.12.27-18';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -474,11 +474,18 @@
     return !!norm(score['達成率']);
   }
 
+  // 輸出達成率：純數字四位小數、不帶 %（貼試算表不會被百分比格式
+  // 只顯示兩位小數、尾數看起來變 00；網站直接讀數字）。
+  // 內部解析 findRate 不變，仍認 NET 的 % 文字。
+  function outputRate(rate) {
+    return (findRate(rate) || rate || '').replace(/%$/, '');
+  }
+
   function scoreToRow(score) {
     var rate = score['達成率'] || '';
     return [
       score['歌曲'] || '', score['譜面'] || '', score['難度'] || '',
-      findRate(rate) || rate, // 達成率固定四位小數
+      outputRate(rate), // 達成率固定四位小數、純數字不帶 %
       score['FC/AP'] || '', score['Sync'] || '', score['DX 分數'] || ''
     ];
   }
@@ -551,7 +558,7 @@
     var rate = score['達成率'] || '';
     return [
       score['歌曲'] || '', '', '', score['譜面'] || '', score['難度'] || '',
-      score['等級'] || '', findRate(rate) || rate,
+      score['等級'] || '', outputRate(rate),
       score['Rank'] || '', score['FC/AP'] || '', score['Sync'] || '',
       score['DX ✦'] || '', score['DX %'] || '', '', score['DX 分數'] || ''
     ];
@@ -1006,7 +1013,7 @@
       var hint = document.createElement('div');
       hint.style.cssText = 'margin:6px 0;color:#555';
       hint.textContent = '使用方式：點下面「複製全部」後，到 Google 試算表開啟「資料」分頁，先清空舊資料，再點選 A1 貼上（Ctrl+V）。' +
-        '達成率貼上的是完整四位小數精度，若顯示只剩兩位，請把該欄數字格式設為百分比四位小數。';
+        '達成率是純數字四位小數（不帶 %），貼上試算表不會被百分比格式截成兩位，網站直接讀數字。';
       body.appendChild(hint);
 
       if (result.titleError) {
@@ -1106,6 +1113,7 @@
     strippedStrings: strippedStrings,
     rankFromRate: rankFromRate,
     findRate: findRate,
+    outputRate: outputRate,
     findLevel: findLevel,
     parseSongName: parseSongName,
     parsePlayerInfo: parsePlayerInfo,
