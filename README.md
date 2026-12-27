@@ -15,8 +15,10 @@ maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按�
 
 ## 使用
 
-開 `install.html`，把按鈕拖到書籤列（每遊戲兩顆：熱更新版與完整版，
-擇一），登入對應網站後按書籤。抓完按「傳到網站看」直接傳到公開
+開入口頁 `index.html`（`install.html` 同內容），三張大卡分別導到
+三個遊戲各自獨立頁面（`maimai.html`／`chunithm.html`／`nikke.html`，
+不是同一頁選單切換）；每頁把該遊戲熱更新書籤拖到書籤列，
+登入對應網站後按書籤。抓完按「傳到網站看」直接傳到公開
 小工具看，或按「複製全部」，先清空試算表「資料」分頁舊內容，
 再點 A1 貼上。貼上只貼值，格式/公式不會跟著過去。
 maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐頁複製，
@@ -25,7 +27,7 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
 ## 傳到網站看（一鍵傳輸，v2026.12.27-9）
 
 面板抓取成功後（錯誤頁面／未登入／抓取中不顯示，同 v-5 規則）
-「傳到網站看」按鈕與「複製全部」並列，熱更新版與完整版都有。
+「傳到網站看」按鈕與「複製全部」並列。
 點擊 handler 內同步 `window.open` 對應公開小工具加 `#gsb-transfer`：
 
 - maimai：`https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer`
@@ -53,24 +55,20 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
    對應遊戲網站來源。網站接收端由三個公開小工具各自實作，
    本倉庫只含書籤送出端。
 
-## 熱更新版與完整版（v2026.12.27-7）
+## 熱更新版書籤（v2026.12.27-7 起，完整版 v2026.12.27-14 移除）
 
-- **熱更新版**（約 1.2 KB 載入器）：按下後從 GitHub Pages 載最新版
-  `src/<遊戲>.js` 執行（帶 cache-bust 參數避免吃舊快取），之後推新版
-  不用重拖書籤。載入兩路：先 script 標籤載入，onerror 或 5 秒逾時
-  （逾時先移除 script 標籤防重複執行）改 fetch 抓 JS 文字後 eval
-  （Pages 有 CORS `*`）；兩路都失敗（多半遊戲網站 CSP 擋外部載入，
-  或連不到 Pages）面板顯示失敗訊息與安裝頁連結，叫使用者改用完整版，
-  不默默失敗。
-- **完整版**：程式全包在書籤裡，不連外部，功能相同，更新要重拖。
-- 熱更新版先與完整版並存，**完整版保留備援、確定沒問題前不移除**；
-  等使用者在 maimai NET／CHUNITHM NET／Shifty Pad 三邊實測熱更新
-  都沒問題（CSP 不擋）後，之後才考慮移除舊完整版。
+- 每遊戲一顆**熱更新版**（約 1.2 KB 載入器）：按下後從 GitHub Pages
+  載最新版 `src/<遊戲>.js` 執行（帶 cache-bust 參數避免吃舊快取），
+  之後推新版不用重拖書籤。載入兩路：先 script 標籤載入，onerror 或
+  5 秒逾時（逾時先移除 script 標籤防重複執行）改 fetch 抓 JS 文字後
+  eval（Pages 有 CORS `*`）；兩路都失敗（多半遊戲網站 CSP 擋外部
+  載入，或連不到 Pages）面板顯示失敗訊息與安裝頁連結，請確認網路
+  連線、允許彈出視窗，或稍後再試，不默默失敗。
+- 完整版（程式全包在書籤裡）已於 v2026.12.27-14 依使用者定案移除，
+  安裝站只留熱更新版。
 - 信任：熱更新版等於在登入的遊戲頁面執行這個 GitHub 倉庫的最新版
   JS；面板標題顯示實際跑的版本號（src 內 `GSB_VERSION`，build 檢查
-  與安裝頁版本一致，完整版同樣顯示），可核對是否吃到新版。
-- 三邊 CSP 是否擋外部載入尚未實測（2026-12-27 加熱更新版待使用者
-  三邊各按一次回報哪邊擋）。
+  與安裝頁版本一致），可核對是否吃到新版。
 
 ## 單包格式
 
@@ -176,7 +174,11 @@ CHUNITHM NET / Shifty Pad），不送出任何請求；錯誤頁面／未登入�
 - `src/*.js`：書籤本體（IIFE，無 `javascript:` 前綴；解析函式掛
   `window.__GSB_*__` 供測試，`globalThis.__GSB_TEST__` 時不自動執行）。
   抓分邏輯與單包輸出分離，之後 OAuth 一鍵寫表可沿用。
-- `node build.mjs`：產生 `install.html`。
+- `node build.mjs`：產生入口頁 `index.html`／`install.html`（同內容，
+  只導向）與三遊戲獨立頁 `maimai.html`／`chunithm.html`／`nikke.html`。
+  遊戲頁由 `build.mjs` 的 `games` 設定陣列驅動，之後加新遊戲只要
+  在陣列加一筆設定並新增 `src/<id>.js`，入口卡與 `<id>.html`
+  自動產生，不用改版式。
 - 測試：`node --test test/maimai.test.mjs test/chunithm.test.mjs test/nikke.test.mjs test/loader.test.mjs`
   （fixture 依 Python parser 預期手工組；2026-12-27 熱更新版
   四檔合計 30 項全過，含 loader URL/兩路備援/失敗訊息/版本一致）。
@@ -204,7 +206,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-13），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-14），每次更新遞增並回報。
 v2026.12.27-8 安裝頁頂部（標題/說明下方、卡片上方）加三個公開
 小工具連結按鈕（maimai / CHUNITHM / 妮姬，貼自己試算表連結看成績），
 卡片下方既有連結保留。v2026.12.27-9 三支書籤加「傳到網站看」
@@ -220,3 +222,7 @@ v2026.12.27-13 安裝頁視覺改版成工具入口站：hero 區、頂部三張
 該遊戲書籤按鈕、小工具連結與使用步驟），深色主題、各遊戲主題色，
 純 CSS 無外部圖片/字型，功能/連結/書籤 href 不變。
 書籤本身不含任何個人資料或試算表 ID。
+v2026.12.27-14 移除完整版書籤只留熱更新版；安裝站拆入口頁＋
+三遊戲獨立頁面（入口三張大卡超連結導到 maimai.html／
+chunithm.html／nikke.html，不是同一頁選單；各頁只放該遊戲書籤、
+步驟與開啟小工具按鈕，index.html 與 install.html 同內容）。
