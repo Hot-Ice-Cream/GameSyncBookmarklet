@@ -46,10 +46,21 @@
   未知 function_type 保留原始類型名+數值並警告。
   裝備寫法無/穿戴/Lv.0–5，突破星星/x01–x06/MAX，收藏品/珍藏品照舊。
   陣容分頁不由書籤抓取（網站編輯/複製用，格式另見網站）。
-  身份參數探索流程同前版：hook 攔 api.blablalink.com POST 收集候選欄位、
-  掃 storage/cookie/IndexedDB、候選交叉組合唯讀驗證、自動點重新整理觸發重抓，
-  面板診斷不含身份值。2026-12-27 實測 storage 有 lip-user-info/intl_ubid/
-  login_meta 但無本名欄位，候選驗證版待複測。
+  身份參數探索：hook 攔 api.blablalink.com POST 收集候選欄位與
+  endpoint 名稱、掃 storage/cookie/IndexedDB；候選全部納入交叉組合
+  （排除 *_uuid／compareAge 雜訊，li_openid/openid/li_uid/intl_ubid
+  都試，area 以 nikke_area_id＞area_id＞target_*＞region 排序）並加
+  型別變體（純數字字串↔數字），上限 24 組、間隔 700ms 唯讀驗證，
+  已試過的 payload 全程去重。hook 只有在 body 含本名
+  intl_open_id+nikke_area_id（exact）時才解除等待，別名/猜測組合
+  只進候選池。候選與自動點重新整理都失敗後，開同源清單頁 popup
+  新視窗輪詢掛 hook 攔它載入時的 exact 身份（約 15 秒逾時、被擋
+  退回手動指示，擷取到自動關閉）。面板診斷只顯示欄位名與
+  endpoint 名稱，不含身份值。
+  2026-12-27 15:30 真實登入實測（舊版）：只試 open 前 3 × area 前 3
+  共 9 組全回 1301000 InvalidUid；自動重新整理觸發 14 個 API 請求
+  但沒有 GetUserCharacters（清單可能快取）。新版待使用者複測，
+  尚未驗證真實登入能抓通。
 
 三支在錯誤網站或錯誤路徑按書籤，面板直接給「前往…網站」按鈕（maimai DX NET /
 CHUNITHM NET / Shifty Pad），不送出任何請求。
@@ -64,13 +75,15 @@ CHUNITHM NET / Shifty Pad），不送出任何請求。
   抓分邏輯與單包輸出分離，之後 OAuth 一鍵寫表可沿用。
 - `node build.mjs`：產生 `install.html`。
 - 測試：`node --test test/maimai.test.mjs test/chunithm.test.mjs test/nikke.test.mjs`
-  （fixture 依 Python parser 預期手工組；2026-12-27 單包版 maimai 16、
-  CHUNITHM 19、妮姬 16 項全過）。
+  （fixture 依 Python parser 預期手工組；2026-12-27 妮姬身份修復版
+  妮姬 22 項全過，maimai／CHUNITHM 測試檔亦全過）。
 
 ## 未實測（需真實登入驗證）
 
-三站單包版都還沒在真實登入狀態跑過：NET 實際 HTML 與 parser 假設是否一致、
-CHUNITHM token 流程、妮姬身份參數候選驗證、面板與剪貼簿表現、
+妮姬 2026-12-27 15:30 真實登入實測失敗（InvalidUid，見上），
+身份修復版（擴大候選＋型別變體＋exact hook＋popup 擷取）待複測；
+maimai／CHUNITHM 單包版還沒在真實登入狀態跑過：NET 實際 HTML 與
+parser 假設是否一致、CHUNITHM token 流程、面板與剪貼簿表現、
 貼進 Sheets 後單引號與百分比呈現、CHUNITHM 大書籤拖放/同步。
 測試表已改單包格式（「資料」分頁；妮姬另有「陣容」分頁）。
 
