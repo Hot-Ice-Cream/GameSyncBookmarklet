@@ -19,7 +19,7 @@ maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按�
 四個遊戲各自獨立頁面（`maimai.html`／`chunithm.html`／`nikke.html`／
 `phigros.html`，不是同一頁選單切換）；前三頁把該遊戲熱更新書籤拖到書籤列，
 Phigros 沒有書籤抓分、靠試算表，`phigros.html` 說明貼表方式並連
-Phigros 進度小工具（貼自己的試算表）與作者的 Phigros 進度總覽。
+Phigros 進度小工具（貼自己的試算表）。
 登入對應網站後按書籤。抓完按「傳到網站看」直接傳到公開
 小工具看，或按「複製全部」，先清空試算表「資料」分頁舊內容，
 再點 A1 貼上。貼上只貼值，格式/公式不會跟著過去。
@@ -229,8 +229,7 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 - CHUNITHM：https://hot-ice-cream.github.io/ChunithmListPublic/
 - 妮姬：https://hot-ice-cream.github.io/NikkeListPublic/
 - Phigros 進度小工具：https://hot-ice-cream.github.io/PhigrosListPublic/
-  （貼自己的試算表；作者的 Phigros 進度總覽
-  https://hot-ice-cream.github.io/PhigrosList/）
+  （貼自己的試算表）
 
 公開小工具支援雙輸入：舊分頁版與書籤單頁版（「資料」分頁）都可以讀，
 自動偵測、狀態列標示目前讀的是哪一種。個人版不動。
@@ -299,4 +298,6 @@ noopener，使用者點開小工具保留 opener，網站 ready 後書籤才
   /shiftyspad/home。
 - v2026.12.27-28：入口加第四張卡「Phigros 進度小工具」導
   `phigros.html`，說明 Phigros 沒有書籤抓分、靠試算表貼連結看進度，
-  連小工具與作者的 Phigros 進度總覽；三支書籤版本同步 bump。
+  連小工具；三支書籤版本同步 bump。
+- v2026.12.28-1：Phigros 頁拿掉作者個人連結，入口只留小工具；
+  三支書籤版本同步 bump。
