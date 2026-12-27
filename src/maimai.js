@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-25';
+  var GSB_VERSION = 'v2026.12.27-26';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -968,6 +968,11 @@
   // TSV 送給 event.source，等 gsb-ack。手機桌面統一此流程為主；
   // 網址帶資料（startMobileTransfer）與複製全部留備援。
   var activeTransferCleanup = null;
+  // v-26 整片重寫（照 CHUNITHM 正常實作移植＋主動重送）：
+  // 桌面開窗後不等 ready，書籤直接對 popup 每 700ms 重送 gsb-data
+  // 直到收到 ack（網站 listener 掛好前送的會遺失，重送補上；
+  // 網站端須去重、每份都回 ack）。ready 收到也立即送一份。
+  // 手機真連結無 popup 參照，維持 ready 後送。
   function startTransfer(tsv, onStatus, env) {
     env = env || {};
     var addListener = env.addEventListener || function (t, f) { window.addEventListener(t, f); };
@@ -976,39 +981,40 @@
     var clearTimer = env.clearTimeout || clearTimeout;
     var now = env.now || function () { return new Date(); };
     if (activeTransferCleanup) activeTransferCleanup();
-    var sent = false;
-    var done = false;
-    var timer = null;
-    var peer = null;
-    var expectedPeer = null;
-    var pollTimer = null;
+    var done = false, timer = null, peer = null, popup = null;
+    var pollTimer = null, resendTimer = null, sends = 0;
     function cleanup() {
       removeListener('message', onMessage);
       if (timer !== null) clearTimer(timer);
-      if (pollTimer !== null && env.clearInterval) env.clearInterval(pollTimer);
+      if (env.clearInterval) {
+        if (pollTimer !== null) env.clearInterval(pollTimer);
+        if (resendTimer !== null) env.clearInterval(resendTimer);
+      }
       if (activeTransferCleanup === cleanup) activeTransferCleanup = null;
     }
     function finish(message) {
       if (done) return;
-      done = true;
-      cleanup();
-      onStatus(message);
+      done = true; cleanup(); onStatus(message);
+    }
+    function sendData(target) {
+      sends++;
+      target.postMessage({
+        type: 'gsb-data', game: TRANSFER_GAME, version: 1,
+        format: 'single', tsv: tsv, sentAt: now().toISOString()
+      }, TRANSFER_ORIGIN);
+      onStatus('數據已送出（第 ' + sends + ' 次），等待網站確認…');
     }
     function onMessage(event) {
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
           typeof event.source.postMessage !== 'function' || !event.data ||
           (event.data.game && event.data.game !== TRANSFER_GAME)) return;
-      if (expectedPeer && event.source !== expectedPeer) return;
+      if (popup && event.source !== popup) return;
       if (peer && event.source !== peer) return;
-      if (event.data.type === 'gsb-ready' && !sent) {
+      if (event.data.type === 'gsb-ready') {
         peer = event.source;
-        sent = true;
-        peer.postMessage({
-          type: 'gsb-data', game: TRANSFER_GAME, version: 1,
-          format: 'single', tsv: tsv, sentAt: now().toISOString()
-        }, TRANSFER_ORIGIN);
-        onStatus('數據已送出，等待網站確認…');
-      } else if (event.data.type === 'gsb-ack' && peer) {
+        if (!popup && sends === 0) sendData(peer);
+      } else if (event.data.type === 'gsb-ack') {
+        peer = event.source;
         if (event.data.ok) {
           finish('已傳到網站 ✓ 可以在新視窗看成績了。');
         } else {
@@ -1021,29 +1027,29 @@
     addListener('message', onMessage);
     activeTransferCleanup = cleanup;
     timer = setTimer(function () {
-      finish('傳輸未完成（逾時），請改用下方「備援傳輸（網址/複製）」' +
-        '或「複製全部」貼試算表。');
+      finish('傳輸未完成（逾時，已送 ' + sends + ' 次），請改用下方' +
+        '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
     }, TRANSFER_TIMEOUT_MS);
     onStatus('等待網站準備好…（新分頁開啟後會自動傳送）');
-    // 桌面分流（v-24/v-25）：env.openWindow 時在點擊手勢內同步
-    // window.open 唯一具名新分頁（_blank 隱含 noopener 會斷 opener，
-    // 固定具名 target 會重用舊分頁；唯一名兩者都避開）。
     if (env.openWindow) {
-      var popup = null;
       try { popup = env.openWindow(TRANSFER_URL); } catch (e) { popup = null; }
       if (!popup) {
         finish('新分頁被擋下了，請允許彈出視窗後再按一次，或改用下方' +
           '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
         return false;
       }
-      expectedPeer = popup;
+      peer = popup;
       if (env.setInterval) {
         pollTimer = env.setInterval(function () {
           if (popup.closed && !done) {
             finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」。');
           }
         }, 500);
+        resendTimer = env.setInterval(function () {
+          if (!done && !popup.closed) sendData(popup);
+        }, 700);
       }
+      sendData(popup);
     }
     return true;
   }

@@ -61,7 +61,10 @@ target 會重用已開的小工具分頁（opener 不更新、僅 hash 變化
    且來源須為鎖定的 ready 來源）：`ok` 顯示「已傳到網站」；
    `ok:false` 顯示網站錯誤（`error`/`message`）；60 秒逾時顯示
    傳輸未完成、提示改用備援傳輸或複製貼表。監聽器與計時器
-   用完移除，不重複傳送；重複點擊會先清掉前一次監聽。
+   用完移除；重複點擊會先清掉前一次監聽。maimai 桌面 v-26
+   整片重寫：開窗後不等 ready，主動對 popup 每 700ms 重送
+   gsb-data 直到 ack（網站須去重、每份回 ack），面板顯示
+   已送次數；手機真連結維持 ready 後送一次。
 4. 備援傳輸（v-20 網址帶資料＋v-19 複製，面板次要按鈕）：
    單包 TSV 以 `CompressionStream('deflate-raw')` 壓縮、base64url
    編碼（無 padding），同分頁跳轉小工具 URL + `#gsb-data=v1.` +
