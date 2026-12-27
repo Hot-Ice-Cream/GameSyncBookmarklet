@@ -440,6 +440,14 @@
       ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
   }
 
+  // 面板完成文字：scores 含未打譜面，要區分譜面總數與有成績筆數
+  //（舊版寫「成績 6215 筆」把總數誤當成績數，2026-12-27 修正）。
+  function completionText(scores, titles) {
+    var played = scores.filter(isPlayed).length;
+    return '抓取完成：譜面 ' + scores.length + ' 張（有成績 ' + played + ' 筆）' +
+      (titles ? '、稱號 ' + titles.length + ' 筆' : '') + '。';
+  }
+
   // titles 為 null 時省略 [稱號] 區段（同 Python 稱號失敗不影響成績）。
   function buildPack(scores, titles, syncTime) {
     var played = scores.filter(isPlayed);
@@ -784,6 +792,7 @@
       body.appendChild(err);
     }
 
+    // 錯誤頁面只給前往按鈕；複製按鈕與貼上說明只在抓取成功後建立。
     if (!isSupportedLocation(window.location)) {
       showError('這個書籤要在 maimai NET 國際版頁面使用喔。\n' +
         '目前頁面不對，未送出任何請求。點下面按鈕前往，登入後再點一次書籤。');
@@ -804,8 +813,7 @@
       }
     }).then(function (result) {
       if (cancelled) return;
-      status.textContent = '抓取完成：成績 ' + result.scores.length + ' 筆' +
-        (result.titles ? '、稱號 ' + result.titles.length + ' 筆' : '') + '。';
+      status.textContent = completionText(result.scores, result.titles);
       bar.style.width = '100%';
       body.innerHTML = '';
 
@@ -864,6 +872,7 @@
     isSupportedLocation: isSupportedLocation,
     findNextUrl: findNextUrl,
     scoreToRow: scoreToRow,
+    completionText: completionText,
     buildPack: buildPack,
     safeCell: safeCell,
     rowsToTsv: rowsToTsv,

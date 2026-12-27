@@ -758,8 +758,9 @@
       + '<div data-gsb-status style="margin-top:8px;color:#c9cedb"></div>'
       + '<div data-gsb-log style="margin-top:6px;font-size:12.5px;color:#9aa3b5;white-space:pre-wrap"></div>'
       + '<div data-gsb-buttons style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"></div>'
-      + '<div data-gsb-note style="margin-top:10px;font-size:12.5px;color:#9aa3b5;white-space:pre-wrap"></div>';
-    panel.querySelector('[data-gsb-note]').textContent = PACK_HINT;
+      // 貼上說明預設隱藏：錯誤頁面／抓取中不顯示，
+      // renderButtons（成功或部分成功可複製）才顯示。
+      + '<div data-gsb-note style="display:none;margin-top:10px;font-size:12.5px;color:#9aa3b5;white-space:pre-wrap"></div>';
     document.body.appendChild(panel);
     panel.querySelector('[data-gsb-close]').addEventListener('click', () => panel.remove());
     return panel;
@@ -813,6 +814,7 @@
     });
     box.appendChild(btn);
     const note = panel.querySelector('[data-gsb-note]');
+    note.style.display = '';
     note.textContent = PACK_HINT
       + (warnings.length ? `\n注意：${warnings.join('；')}` : '');
   }

@@ -74,7 +74,10 @@
   第二輪（v2026.12.27-4）待使用者複測，尚未驗證真實登入能抓通。
 
 三支在錯誤網站或錯誤路徑按書籤，面板直接給「前往…網站」按鈕（maimai DX NET /
-CHUNITHM NET / Shifty Pad），不送出任何請求。
+CHUNITHM NET / Shifty Pad），不送出任何請求；錯誤頁面／未登入／抓取進行中
+不顯示「複製全部」按鈕與貼上說明，抓取成功（或部分成功可複製）才顯示
+（v2026.12.27-5）。maimai 面板完成文字區分譜面總數與有成績筆數
+（「譜面 N 張（有成績 M 筆）」）。
 
 共通：儲存格以 `+`/`=` 開頭（如曲名 `+♂`）前置單引號，避免 Sheets 當公式；
 複製走 Clipboard API，失敗退回 textarea。
@@ -112,5 +115,5 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 GitHub 倉庫 GameSyncBookmarklet 已建立（Public，2026-12-27），
 安裝頁推 `gamesync-bookmarklet-publish/` 內容到 GitHub Pages：
 https://hot-ice-cream.github.io/GameSyncBookmarklet/
-安裝頁右下角有版本號（現 v2026.12.27-4），每次更新遞增並回報。
+安裝頁右下角有版本號（現 v2026.12.27-5），每次更新遞增並回報。
 書籤本身不含任何個人資料或試算表 ID。

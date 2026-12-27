@@ -907,12 +907,15 @@
     '<div style="margin-top:6px;color:#c6cdd9;font-size:13px">' +
     '會開一個新的妮姬清單視窗，請不要關閉它，擷取到會自動關閉並繼續。' +
     '</div></div>' +
+    // 複製區（按鈕＋貼上說明）預設隱藏：錯誤頁面／未登入／抓取中
+    // 都不顯示，抓取成功才由 showCopyArea() 顯示（2026-12-27 使用者定）。
+    '<div id="gsb-copy-area" style="display:none">' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
     '<button id="gsb-copy-all" disabled>複製全部</button></div>' +
     '<div style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
     '複製後貼到試算表「資料」分頁的 <b>A1</b>（含表頭）。' +
     '單包 A:X 共 24 欄，一名角色一列，含戰力／突破／收藏品／裝備／' +
-    '技能／造型編號與 12 欄詞條。本程式只讀取資料，不會更改任何設定。</div>' +
+    '技能／造型編號與 12 欄詞條。本程式只讀取資料，不會更改任何設定。</div></div>' +
     '<div id="gsb-warnings" style="margin-top:10px;color:#ffd479;' +
     'font-size:13px;white-space:pre-wrap"></div>' +
     '<div id="gsb-diag" style="margin-top:10px;color:#8b94a7;' +
@@ -922,6 +925,7 @@
   const statusEl = panel.querySelector('#gsb-status');
   const warningsEl = panel.querySelector('#gsb-warnings');
   const btnCopyAll = panel.querySelector('#gsb-copy-all');
+  const copyAreaEl = panel.querySelector('#gsb-copy-area');
   const popupActionEl = panel.querySelector('#gsb-popup-action');
   const btnPopup = panel.querySelector('#gsb-popup-btn');
   btnPopup.style.cssText = 'background:#3b82f6;color:#fff;border:none;' +
@@ -950,6 +954,12 @@
   });
 
   function setStatus(text) { statusEl.textContent = text; }
+  // 抓取成功才顯示複製按鈕＋貼上說明；錯誤頁面／未登入維持隱藏。
+  function showCopyArea() {
+    copyAreaEl.style.display = '';
+    btnCopyAll.disabled = false;
+  }
+  function hideCopyArea() { copyAreaEl.style.display = 'none'; }
   function showPopupButton() { popupActionEl.style.display = ''; }
   function hidePopupButton() { popupActionEl.style.display = 'none'; }
   // 等待階段（popup 按鈕＋手動指示）的狀態文案；嘗試進行中不覆蓋進度。
@@ -972,6 +982,7 @@
     renderDiag();
   }
   function showGotoLink(label) {
+    hideCopyArea();
     const box = panel.querySelector('#gsb-goto');
     box.innerHTML = '';
     const a = document.createElement('a');
@@ -1737,7 +1748,7 @@
 
     const result = buildPack(characters, details, effects, nameMap);
     state.packTSV = toTSV([PACK_HEADERS, ...result.rows]);
-    btnCopyAll.disabled = false;
+    showCopyArea();
     setStatus('完成：API 角色 ' + nameCodes.length + ' 名，已產生 ' +
       result.rows.length + ' 列。\n' +
       '按「複製全部」，再貼到試算表「資料」分頁的 A1。');
