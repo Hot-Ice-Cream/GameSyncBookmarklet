@@ -176,7 +176,9 @@
   }
 
   // 解析單一難度 genre 頁（doc 為 DOMParser 文件或測試用假 DOM）。
-  // 只回傳有達成率的譜面，與 Python parse_blocks 相同。
+  // 未打譜面也回傳（達成率空字串）：基本資料的譜面總數與各難度
+  // total 要含未打，全曲成績段才只輸出有成績（buildPack 過濾）。
+  // 2026-12-27 實測舊版只留有成績，total 變成 played=total 錯誤。
   function parseBlocks(doc, difficulty) {
     var results = [];
     var blocks = toArray(doc.querySelectorAll('div.w_450.m_15.p_r.f_0'));
@@ -224,9 +226,8 @@
         if (blockId.indexOf('sta_') === 0) chartType = 'STD';
       }
 
-      var rate = findRate(rawText);
-      if (!rate) return; // 未打譜面不列入（同 Python）
-      var rank = rankFromRate(rate);
+      var rate = findRate(rawText); // 未打譜面 rate 為空，仍計入 total
+      var rank = rate ? rankFromRate(rate) : '';
 
       var fc = '';
       var sync = '';
@@ -681,7 +682,7 @@
         return chain;
       })
       .then(function () {
-        if (!scores.length) {
+        if (!scores.some(isPlayed)) {
           throw fatalError('六種難度均未解析出任何有成績的譜面，已停止（避免誤貼空資料蓋掉試算表）。');
         }
         return fetchTitles().then(
