@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-22';
+  var GSB_VERSION = 'v2026.12.27-23';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -833,7 +833,7 @@
   var TRANSFER_GAME = 'maimai';
   var TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
   var TRANSFER_URL = 'https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer';
-  var TRANSFER_TIMEOUT_MS = 15000;
+  var TRANSFER_TIMEOUT_MS = 60000;
 
   // 備援傳輸：網址帶壓縮資料同分頁跳轉（見下），不支援/太長
   // 退回複製貼上。v-22 起主流程改真連結 postMessage（手機桌面
@@ -990,7 +990,7 @@
     function onMessage(event) {
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
           typeof event.source.postMessage !== 'function' || !event.data ||
-          event.data.game !== TRANSFER_GAME) return;
+          (event.data.game && event.data.game !== TRANSFER_GAME)) return;
       if (peer && event.source !== peer) return;
       if (event.data.type === 'gsb-ready' && !sent) {
         peer = event.source;
@@ -1190,9 +1190,8 @@
       // 監聽（不 preventDefault），網站 ready 後才傳 TSV。
       var transferBtn = document.createElement('a');
       transferBtn.href = TRANSFER_URL;
-      transferBtn.target = '_blank';
-      transferBtn.rel = 'opener';
-      transferBtn.style.cssText = 'display:block;width:100%;box-sizing:border-box;' +
+      transferBtn.target = 'gsbMaimaiTool';
+            transferBtn.style.cssText = 'display:block;width:100%;box-sizing:border-box;' +
         'margin:6px 0;padding:12px;cursor:pointer;border:1px solid #177245;' +
         'border-radius:8px;background:#177245;color:#fff;font-weight:bold;' +
         'text-align:center;text-decoration:none';

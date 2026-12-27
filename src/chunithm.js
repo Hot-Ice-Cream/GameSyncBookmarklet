@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-22';
+  const GSB_VERSION = 'v2026.12.27-23';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -809,7 +809,7 @@
   const TRANSFER_GAME = 'chunithm';
   const TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
   const TRANSFER_URL = 'https://hot-ice-cream.github.io/ChunithmListPublic/#gsb-transfer';
-  const TRANSFER_TIMEOUT_MS = 15000;
+  const TRANSFER_TIMEOUT_MS = 60000;
 
   // 備援傳輸：網址帶壓縮資料同分頁跳轉（見下），不支援/太長
   // 退回複製貼上。v-22 起主流程改真連結 postMessage（手機桌面
@@ -967,7 +967,7 @@
     function onMessage(event) {
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
           typeof event.source.postMessage !== 'function' || !event.data ||
-          event.data.game !== TRANSFER_GAME) return;
+          (event.data.game && event.data.game !== TRANSFER_GAME)) return;
       if (peer && event.source !== peer) return;
       if (event.data.type === 'gsb-ready' && !sent) {
         peer = event.source;
@@ -1100,9 +1100,8 @@
     // preventDefault），網站 ready 後才傳 TSV。手機桌面統一。
     const transferBtn = document.createElement('a');
     transferBtn.href = TRANSFER_URL;
-    transferBtn.target = '_blank';
-    transferBtn.rel = 'opener';
-    transferBtn.style.cssText = 'display:inline-block;background:#177245;color:#fff;'
+    transferBtn.target = 'gsbChunithmTool';
+        transferBtn.style.cssText = 'display:inline-block;background:#177245;color:#fff;'
       + 'border:1px solid #177245;border-radius:8px;padding:12px 14px;cursor:pointer;'
       + 'font-size:14px;font-weight:700;text-decoration:none;text-align:center';
     transferBtn.textContent = '傳到網站看';

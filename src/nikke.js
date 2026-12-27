@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-22';
+  const GSB_VERSION = 'v2026.12.27-23';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -815,7 +815,7 @@
   const TRANSFER_GAME = 'nikke';
   const TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
   const TRANSFER_URL = 'https://hot-ice-cream.github.io/NikkeListPublic/#gsb-transfer';
-  const TRANSFER_TIMEOUT_MS = 15000;
+  const TRANSFER_TIMEOUT_MS = 60000;
 
   // 備援傳輸：網址帶壓縮資料同分頁跳轉（見下），不支援/太長
   // 退回複製貼上。v-22 起主流程改真連結 postMessage（手機桌面
@@ -940,7 +940,7 @@
     });
   }
   // MMBL 式真連結傳輸（v-22）：面板「傳到網站看」是真實
-  // <a target="_blank" rel="opener">（無 noopener/noreferrer），
+  // <a target="gsbNikkeTool">（無 noopener/noreferrer），
   // 使用者點連結開小工具新分頁、opener 保留；點擊 handler 先
   // 註冊 message 監聽（不 preventDefault），網站載入後以
   // window.opener.postMessage 回 gsb-ready，書籤收到才把單包
@@ -973,7 +973,7 @@
     function onMessage(event) {
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
           typeof event.source.postMessage !== 'function' || !event.data ||
-          event.data.game !== TRANSFER_GAME) return;
+          (event.data.game && event.data.game !== TRANSFER_GAME)) return;
       if (peer && event.source !== peer) return;
       if (event.data.type === 'gsb-ready' && !sent) {
         peer = event.source;
@@ -1122,7 +1122,7 @@
     '<button id="gsb-copy-all" disabled>複製全部</button>' +
     // MMBL 式真連結：真實 <a target="_blank">、無 noopener，
     // 使用者點開小工具保留 opener；成功前 aria-disabled＋不可點。
-    '<a id="gsb-transfer" href="' + TRANSFER_URL + '" target="_blank" rel="opener" ' +
+    '<a id="gsb-transfer" href="' + TRANSFER_URL + '" target="gsbNikkeTool" ' +
     'aria-disabled="true">傳到網站看</a>' +
     '<button id="gsb-transfer-fallback" disabled>備援傳輸（網址/複製）</button></div>' +
     '<div id="gsb-copy-hint" style="margin-top:10px;color:#c6cdd9;font-size:13px">' +

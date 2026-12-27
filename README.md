@@ -30,7 +30,7 @@ maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐�
 「傳到網站看」與「複製全部」並列，另有次要「備援傳輸（網址/複製）」。
 v2026.12.27-22 起主流程改 MMBL 式真連結（手機桌面統一）：
 「傳到網站看」是真實 `<a>` 元素，`href` 為對應公開小工具加
-`#gsb-transfer`、`target="_blank"`、`rel="opener"`，不加
+`#gsb-transfer`、具名 `target`（gsbMaimaiTool 等，MMBL selfRating 式）、不加 rel，
 `noopener`/`noreferrer`，使用者點連結開新分頁、opener 保留：
 
 - maimai：`https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer`
@@ -50,7 +50,7 @@ v2026.12.27-22 起主流程改 MMBL 式真連結（手機桌面統一）：
    `tsv` 與「複製全部」內容逐字相同（同一變數）。
 3. 等網站回 `{type:'gsb-ack', game, ok}`（同樣驗證 origin/game，
    且來源須為鎖定的 ready 來源）：`ok` 顯示「已傳到網站」；
-   `ok:false` 顯示網站錯誤（`error`/`message`）；15 秒逾時顯示
+   `ok:false` 顯示網站錯誤（`error`/`message`）；60 秒逾時顯示
    傳輸未完成、提示改用備援傳輸或複製貼表。監聽器與計時器
    用完移除，不重複傳送；重複點擊會先清掉前一次監聽。
 4. 備援傳輸（v-20 網址帶資料＋v-19 複製，面板次要按鈕）：
@@ -165,7 +165,7 @@ v2026.12.27-22 起主流程改 MMBL 式真連結（手機桌面統一）：
   候選與自動點重新整理都失敗後，面板顯示「開新視窗擷取身份」
   按鈕，使用者點擊 handler 內同步 window.open 目前頁面網址
   location.href（開同頁觸發載入，不硬寫清單路徑），再輪詢
-  掛 hook 攔它載入時的 exact 身份（約 15 秒逾時可再按，擷取到
+  掛 hook 攔它載入時的 exact 身份（約 60 秒逾時可再按，擷取到
   自動關閉）；手動操作指示保留為備案。面板診斷只顯示欄位名與
   endpoint 名稱，不含身份值。
   2026-12-27 真實登入實測：15:30 舊版只試 open 前 3 × area 前 3
@@ -271,3 +271,5 @@ mai-tools）：面板真實 <a target="_blank" rel="opener"> 無
 noopener，使用者點開小工具保留 opener，網站 ready 後書籤才
 傳 TSV，手機桌面統一主流程；網址帶資料與複製貼上改面板次要
 「備援傳輸（網址/複製）」，逾時提示改用備援。
+
+- v2026.12.27-23：iOS Chrome 真連結逾時除錯，target 改具名（MMBL 式）、移除 rel=opener、逾時 15→60 秒、ready 允許不帶 game 欄位。
