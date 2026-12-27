@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-26';
+  const GSB_VERSION = 'v2026.12.27-27';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -315,8 +315,11 @@
     if (!loc) return false;
     const host = String(loc.hostname || '').toLowerCase();
     const path = String(loc.pathname || '').toLowerCase();
+    // /shiftyspad 本身（無尾斜線）也要認，不能只認 /shiftyspad/home
+    // 等子路徑；舊拼法 shiftypad 同樣放寬相容。
+    const inPad = (base) => path === base || path.startsWith(base + '/');
     return (host === 'blablalink.com' || host.endsWith('.blablalink.com')) &&
-      (path.startsWith('/shiftypad/') || path.startsWith('/shiftyspad/'));
+      (inPad('/shiftypad') || inPad('/shiftyspad'));
   }
 
   function normalizeIdentityValue(value) {

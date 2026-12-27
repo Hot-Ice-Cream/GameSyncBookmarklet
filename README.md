@@ -287,3 +287,7 @@ noopener，使用者點開小工具保留 opener，網站 ready 後書籤才
 - v2026.12.27-23：iOS Chrome 真連結逾時除錯，target 改具名（MMBL 式）、移除 rel=opener、逾時 15→60 秒、ready 允許不帶 game 欄位。
 - v2026.12.27-24：依裝置分流，桌面恢復 window.open、手機真連結（固定具名 target 重用桌面舊分頁壞桌面）。
 - v2026.12.27-25：桌面 window.open 與手機真連結改唯一具名分頁（gsb<game><timestamp>）：_blank 隱含 noopener 斷 opener、固定名重用舊分頁，唯一名每次全新不重用、opener 保留；ready 來源鎖定 popup 不變。
+- v2026.12.27-27：妮姬路徑判斷放寬，blablalink.com 的
+  /shiftyspad、/shiftyspad/ 與其下子路徑（含 home、nikke-list）
+  都認，舊拼法 shiftypad 同樣相容；錯誤頁前往按鈕仍去
+  /shiftyspad/home。
