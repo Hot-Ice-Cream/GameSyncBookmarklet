@@ -1,4 +1,4 @@
-# GameSync 書籤抓分（maimai / CHUNITHM / 妮姬）
+# GameSync 書籤抓分（maimai / CHUNITHM / 妮姬 / Phigros）
 
 公開友善的複製貼上版：不用 Python、不用 Google OAuth、不用 Apps Script、不用伺服器。
 書籤 JS 在玩家已登入的遊戲網站頁面裡同源抓分，面板主按鈕「複製全部」
@@ -15,9 +15,11 @@ maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按�
 
 ## 使用
 
-開入口頁 `index.html`（`install.html` 同內容），三張大卡分別導到
-三個遊戲各自獨立頁面（`maimai.html`／`chunithm.html`／`nikke.html`，
-不是同一頁選單切換）；每頁把該遊戲熱更新書籤拖到書籤列，
+開入口頁 `index.html`（`install.html` 同內容），四張大卡分別導到
+四個遊戲各自獨立頁面（`maimai.html`／`chunithm.html`／`nikke.html`／
+`phigros.html`，不是同一頁選單切換）；前三頁把該遊戲熱更新書籤拖到書籤列，
+Phigros 沒有書籤抓分、靠試算表，`phigros.html` 說明貼表方式並連
+Phigros 進度小工具（貼自己的試算表）與作者的 Phigros 進度總覽。
 登入對應網站後按書籤。抓完按「傳到網站看」直接傳到公開
 小工具看，或按「複製全部」，先清空試算表「資料」分頁舊內容，
 再點 A1 貼上。貼上只貼值，格式/公式不會跟著過去。
@@ -203,10 +205,11 @@ CHUNITHM NET / Shifty Pad），不送出任何請求；錯誤頁面／未登入�
   `window.__GSB_*__` 供測試，`globalThis.__GSB_TEST__` 時不自動執行）。
   抓分邏輯與單包輸出分離，之後 OAuth 一鍵寫表可沿用。
 - `node build.mjs`：產生入口頁 `index.html`／`install.html`（同內容，
-  只導向）與三遊戲獨立頁 `maimai.html`／`chunithm.html`／`nikke.html`。
-  遊戲頁由 `build.mjs` 的 `games` 設定陣列驅動，之後加新遊戲只要
-  在陣列加一筆設定並新增 `src/<id>.js`，入口卡與 `<id>.html`
-  自動產生，不用改版式。
+  只導向）與四遊戲獨立頁 `maimai.html`／`chunithm.html`／`nikke.html`／
+  `phigros.html`。遊戲頁由 `build.mjs` 的 `games` 設定陣列驅動，之後加
+  新遊戲只要在陣列加一筆設定並新增 `src/<id>.js`，入口卡與 `<id>.html`
+  自動產生，不用改版式；無書籤遊戲加 `noBookmark:true`（如 Phigros），
+  頁面改說明貼表方式、不讀 src。
 - 測試：`node --test test/maimai.test.mjs test/chunithm.test.mjs test/nikke.test.mjs test/loader.test.mjs`
   （fixture 依 Python parser 預期手工組；2026-12-27 熱更新版
   四檔合計 30 項全過，含 loader URL/兩路備援/失敗訊息/版本一致）。
@@ -225,6 +228,9 @@ CHUNITHM 單包版還沒逐筆比對：CHUNITHM token 流程、面板與剪貼�
 - maimai：https://hot-ice-cream.github.io/MaimaiListPublic/
 - CHUNITHM：https://hot-ice-cream.github.io/ChunithmListPublic/
 - 妮姬：https://hot-ice-cream.github.io/NikkeListPublic/
+- Phigros 進度小工具：https://hot-ice-cream.github.io/PhigrosListPublic/
+  （貼自己的試算表；作者的 Phigros 進度總覽
+  https://hot-ice-cream.github.io/PhigrosList/）
 
 公開小工具支援雙輸入：舊分頁版與書籤單頁版（「資料」分頁）都可以讀，
 自動偵測、狀態列標示目前讀的是哪一種。個人版不動。
@@ -291,3 +297,6 @@ noopener，使用者點開小工具保留 opener，網站 ready 後書籤才
   /shiftyspad、/shiftyspad/ 與其下子路徑（含 home、nikke-list）
   都認，舊拼法 shiftypad 同樣相容；錯誤頁前往按鈕仍去
   /shiftyspad/home。
+- v2026.12.27-28：入口加第四張卡「Phigros 進度小工具」導
+  `phigros.html`，說明 Phigros 沒有書籤抓分、靠試算表貼連結看進度，
+  連小工具與作者的 Phigros 進度總覽；三支書籤版本同步 bump。

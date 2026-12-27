@@ -36,7 +36,7 @@
     -webkit-background-clip:text;background-clip:text;color:transparent}
   .hero p{color:var(--muted);max-width:640px;margin:.4rem auto}
   .hero .sub{color:var(--text);font-size:1.08rem}
-  .entries{display:grid;grid-template-columns:repeat(3,1fr);gap:.9rem;margin:1.4rem 0}
+  .entries{display:grid;grid-template-columns:repeat(2,1fr);gap:.9rem;margin:1.4rem 0}
   a.entry{position:relative;display:block;text-decoration:none;color:var(--text);padding:1.6rem 1.2rem 1.3rem;border-radius:18px;
     background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);
     transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
@@ -45,6 +45,7 @@
   a.entry{animation:page-in .5s ease backwards}
   a.entry:nth-child(2){animation-delay:.07s}
   a.entry:nth-child(3){animation-delay:.14s}
+  a.entry:nth-child(4){animation-delay:.21s}
   a.entry:hover,a.entry:focus-visible{transform:translateY(-4px);border-color:var(--accent);box-shadow:0 14px 34px rgba(0,0,0,.45),0 0 0 1px var(--accent) inset}
   a.entry:active{transform:translateY(-1px) scale(.99)}
   a.entry .game-name{display:block;font-weight:800;font-size:1.45rem;line-height:1.3}
@@ -85,6 +86,8 @@
     transition:transform .18s ease,box-shadow .18s ease,filter .18s ease}
   .tool-link:hover,.tool-link:focus-visible{transform:translateY(-2px);filter:brightness(1.07);box-shadow:0 12px 28px rgba(0,0,0,.45);color:#10131f}
   .tool-link:active{transform:scale(.98)}
+  .tool-link.secondary{background:transparent;color:var(--accent);border:2px solid var(--accent);margin-left:.5rem}
+  .tool-link.secondary:hover,.tool-link.secondary:focus-visible{color:var(--accent)}
   .mobile{margin-top:1.4rem}
   .mobile h2{margin:.2rem 0 .6rem}
   .mobile h3{margin:1.1rem 0 .3rem;color:var(--accent)}
@@ -117,18 +120,19 @@
 <body>
 
 <header class="hero">
-  <span class="badge">maimai ・ CHUNITHM ・ 妮姬</span>
+  <span class="badge">maimai ・ CHUNITHM ・ 妮姬 ・ Phigros</span>
   <h1>GameSync 書籤抓分</h1>
-  <p class="sub">三個遊戲，一鍵抓分，傳到小工具看成績。</p>
-  <p>選遊戲，拖書籤，登入後按一下，傳到小工具或貼試算表。唯讀，不改設定。</p>
+  <p class="sub">三個遊戲一鍵抓分，Phigros 用試算表看進度。</p>
+  <p>選遊戲，拖書籤，登入後按一下，傳到小工具或貼試算表。唯讀，不改設定。Phigros 沒有書籤抓分，靠試算表。</p>
 </header>
 <div class="entries">
   <a class="entry" href="maimai.html" style="--accent:#ff5c8a;--accent2:#ffb347"><span class="game-name">maimai</span><span class="game-desc">抓分書籤＋進度小工具</span><span class="game-go">進入 maimai 抓分頁 →</span></a>
   <a class="entry" href="chunithm.html" style="--accent:#22d3ee;--accent2:#3b82f6"><span class="game-name">CHUNITHM</span><span class="game-desc">抓分書籤＋查分小工具</span><span class="game-go">進入 CHUNITHM 抓分頁 →</span></a>
   <a class="entry" href="nikke.html" style="--accent:#a78bfa;--accent2:#fbbf24"><span class="game-name">妮姬</span><span class="game-desc">同步書籤＋圖鑑小工具</span><span class="game-go">進入 妮姬 抓分頁 →</span></a>
+  <a class="entry" href="phigros.html" style="--accent:#f472b6;--accent2:#38bdf8"><span class="game-name">Phigros 進度小工具</span><span class="game-desc">試算表＋進度小工具（沒有書籤抓分）</span><span class="game-go">進入 Phigros 頁 →</span></a>
 </div>
 <div class="intro">
-<p>書籤會自動保持最新，不用重新安裝。手機也能裝，進遊戲頁看手機安裝。</p>
+<p>書籤會自動保持最新，不用重新安裝。手機也能裝，進遊戲頁看手機安裝。Phigros 直接貼試算表連結到小工具。</p>
 </div>
 <div class="notes">
 <h2>注意事項</h2>
@@ -138,7 +142,7 @@
 </ul>
 </div>
 
-<div class="version">v2026.12.27-27</div>
+<div class="version">v2026.12.27-28</div>
 
 </body>
 </html>
