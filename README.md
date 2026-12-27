@@ -24,19 +24,21 @@ maimai / CHUNITHM 面板下方另有「分開複製（詳細版）」逐頁按�
 maimai / CHUNITHM 也可改用面板下方「分開複製（詳細版）」逐頁複製，
 逐頁清空同名分頁後貼 A1（兩種貼法擇一，網站雙輸入都讀）。
 
-## 傳到網站看（一鍵傳輸，v2026.12.27-9，v-24 裝置分流）
+## 傳到網站看（一鍵傳輸，v2026.12.27-9，v-24 裝置分流，v-25 唯一具名分頁）
 
 面板抓取成功後（錯誤頁面／未登入／抓取中不顯示，同 v-5 規則）
 「傳到網站看」與「複製全部」並列，另有次要「備援傳輸（網址/複製）」。
-v2026.12.27-24 起依裝置分流（v-22/v-23 具名 target 真連結
-統一流程會重用桌面已開的小工具分頁：opener 不更新、僅 hash
-變化不重載、網站 ready 不再送，桌面傳輸退化）：
+v2026.12.27-24 起依裝置分流，v-25 起分頁一律唯一具名
+（`gsb<game><timestamp>`，每次點擊產生全新名字）：固定具名
+target 會重用已開的小工具分頁（opener 不更新、僅 hash 變化
+不重載、ready 不再送），`_blank` 在現代 Chrome 隱含 noopener
+（opener 為 null、網站 ready 送不回，v-24 桌面實測），唯一名
+兩者都避開、不重用且 opener 保留：
 - 桌面：點擊 handler `preventDefault` 後在手勢內同步
-  `window.open(小工具URL,'_blank')` 開全新分頁（v9-v21 已驗證
-  流程），監聽先註冊、ready 來源鎖定該 popup，popup 被擋/被關
-  立即提示。
-- 手機：真實 `<a>` 具名 `target`（gsbMaimaiTool 等）真連結、
-  不加 rel，點連結開分頁等 ready；網址/複製備援保留。
+  `window.open(小工具URL, 唯一名)` 開全新分頁，監聽先註冊、
+  ready 來源鎖定該 popup，popup 被擋/被關立即提示。
+- 手機：真實 `<a>` 真連結、不加 rel，每次點擊前把 `target`
+  更新為唯一名，點連結開分頁等 ready；網址/複製備援保留。
 `href` 為對應公開小工具加 `#gsb-transfer`：
 
 - maimai：`https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer`
@@ -46,7 +48,8 @@ v2026.12.27-24 起依裝置分流（v-22/v-23 具名 target 真連結
 協定（postMessage，書籤端）：
 
 1. 點擊 handler 先註冊 `message` 監聽；桌面接著同步
-   `window.open` 新分頁，手機由真連結開分頁。
+   `window.open` 唯一具名新分頁，手機由唯一具名 target
+   真連結開分頁。
 2. 只接受 `event.origin` 為 `https://hot-ice-cream.github.io`、
    `data.type==='gsb-ready'`、`data.game` 相符的訊息；收到後
    鎖定該 `event.source`、只回一次
@@ -279,3 +282,5 @@ noopener，使用者點開小工具保留 opener，網站 ready 後書籤才
 「備援傳輸（網址/複製）」，逾時提示改用備援。
 
 - v2026.12.27-23：iOS Chrome 真連結逾時除錯，target 改具名（MMBL 式）、移除 rel=opener、逾時 15→60 秒、ready 允許不帶 game 欄位。
+- v2026.12.27-24：依裝置分流，桌面恢復 window.open、手機真連結（固定具名 target 重用桌面舊分頁壞桌面）。
+- v2026.12.27-25：桌面 window.open 與手機真連結改唯一具名分頁（gsb<game><timestamp>）：_blank 隱含 noopener 斷 opener、固定名重用舊分頁，唯一名每次全新不重用、opener 保留；ready 來源鎖定 popup 不變。
