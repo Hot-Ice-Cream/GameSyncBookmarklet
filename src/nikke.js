@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-18';
+  const GSB_VERSION = 'v2026.12.27-19';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -815,6 +815,47 @@
   const TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
   const TRANSFER_URL = 'https://hot-ice-cream.github.io/NikkeListPublic/#gsb-transfer';
   const TRANSFER_TIMEOUT_MS = 15000;
+
+  // 手機新分頁常斷 opener，postMessage 傳不過去；手機改先複製
+  // 單包到剪貼簿，再開小工具由使用者按「貼上匯入」長按貼上。
+  // 桌面維持原本 postMessage 一鍵傳輸不變。
+  const MOBILE_TRANSFER_URL = TRANSFER_URL.replace('#gsb-transfer', '#gsb-paste');
+  function isMobileDevice(info) {
+    const d = info || {
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      maxTouchPoints: typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0,
+      innerWidth: typeof window !== 'undefined' ? window.innerWidth : 0,
+      coarsePointer: typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(pointer: coarse)').matches : false,
+    };
+    const ua = String(d.userAgent || '');
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+    // iPad Safari 桌面模式 UA 像 Mac，靠觸控點分辨。
+    if (/Macintosh/i.test(ua) && (d.maxTouchPoints || 0) > 1) return true;
+    return (d.innerWidth || 0) > 0 && d.innerWidth <= 820
+      && ((d.maxTouchPoints || 0) > 0 || !!d.coarsePointer);
+  }
+  async function startMobileTransfer(tsv, onStatus, env) {
+    env = env || {};
+    const copy = env.copyText || (async () => false);
+    const openWindow = env.openWindow || ((u) => window.open(u, '_blank'));
+    onStatus('複製全部資料中…');
+    let copied = false;
+    try { copied = !!(await copy(tsv)); } catch (e) { copied = false; }
+    if (!copied) {
+      onStatus('複製失敗，未開啟小工具。請按「複製全部」手動複製，'
+        + '再開啟小工具按「貼上匯入」。');
+      return { copied: false, opened: false, popup: null };
+    }
+    const popup = openWindow(MOBILE_TRANSFER_URL);
+    if (!popup) {
+      onStatus('已複製全部資料 ✓ 新分頁被擋下了，請手動開啟小工具，'
+        + '再按「貼上匯入」長按貼上。');
+      return { copied: true, opened: false, popup: null };
+    }
+    onStatus('已複製全部資料 ✓ 已開啟小工具，請在網站按「貼上匯入」，再長按貼上。');
+    return { copied: true, opened: true, popup };
+  }
   function startTransfer(tsv, onStatus, env) {
     env = env || {};
     const openWindow = env.openWindow || ((u) => window.open(u, '_blank'));
@@ -920,6 +961,7 @@
     SHIFTY_PAD_HOME_URL,
     TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL,
     TRANSFER_TIMEOUT_MS, startTransfer,
+    MOBILE_TRANSFER_URL, isMobileDevice, startMobileTransfer,
   };
   if (typeof window !== 'undefined') window.__GSB_NIKKE__ = api;
   if (globalThis.__GSB_TEST__) return;
@@ -996,7 +1038,7 @@
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
     '<button id="gsb-copy-all" disabled>複製全部</button>' +
     '<button id="gsb-transfer" disabled>傳到網站看</button></div>' +
-    '<div style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
+    '<div id="gsb-copy-hint" style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
     '按「傳到網站看」直接把數據傳到公開小工具看，不經試算表；' +
     '或複製後貼到試算表「資料」分頁的 <b>A1</b>（含表頭）。' +
     '單包 A:X 共 24 欄，一名角色一列，含戰力／突破／收藏品／裝備／' +
@@ -1025,9 +1067,25 @@
     'border-radius:8px;padding:12px;cursor:pointer;font-size:14px';
   btnTransfer.style.cssText = 'background:#177245;color:#fff;border:none;' +
     'border-radius:8px;padding:12px;cursor:pointer;font-size:14px;font-weight:700';
-  // 傳到網站看：點擊 handler 內同步開窗，tsv 與複製全部同一份 state.packTSV。
+  // 傳到網站看：桌面 postMessage；手機先複製再開小工具貼上匯入。
+  // tsv 與複製全部同一份 state.packTSV。
+  const mobile = isMobileDevice();
+  if (mobile) {
+    btnTransfer.textContent = '複製並開啟小工具';
+    const hint = panel.querySelector('#gsb-copy-hint');
+    if (hint) {
+      hint.textContent = '手機版按「複製並開啟小工具」：先複製全部資料，'
+        + '再到小工具按「貼上匯入」長按貼上；或複製後貼到試算表「資料」'
+        + '分頁的 A1（含表頭）。本程式只讀取資料，不會更改任何設定。';
+    }
+  }
   btnTransfer.addEventListener('click', () => {
-    startTransfer(state.packTSV, (message) => setStatus(message));
+    if (mobile) {
+      startMobileTransfer(state.packTSV, (message) => setStatus(message),
+        { copyText: copyTextForMobile });
+    } else {
+      startTransfer(state.packTSV, (message) => setStatus(message));
+    }
   });
   panel.querySelector('#gsb-close').addEventListener('click', () => {
     state.cancelled = true;
@@ -1118,11 +1176,11 @@
       (lines.length > shown.length ? '\n…等共 ' + lines.length + ' 項' : '');
   }
 
-  async function copyText(text, label) {
+  async function copyText(text, label, quiet) {
     try {
       await navigator.clipboard.writeText(text);
-      setStatus(label + '已複製，請貼到試算表「資料」分頁的 A1。');
-      return;
+      if (!quiet) setStatus(label + '已複製，請貼到試算表「資料」分頁的 A1。');
+      return true;
     } catch (e) { /* 改用 fallback */ }
     const textarea = document.createElement('textarea');
     textarea.value = text;
@@ -1132,9 +1190,32 @@
     let ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
     textarea.remove();
-    setStatus(ok
-      ? label + '已複製，請貼到試算表「資料」分頁的 A1。'
-      : label + '複製失敗，請確認瀏覽器允許剪貼簿權限後再試一次。');
+    if (!quiet) {
+      setStatus(ok
+        ? label + '已複製，請貼到試算表「資料」分頁的 A1。'
+        : label + '複製失敗，請確認瀏覽器允許剪貼簿權限後再試一次。');
+    }
+    return ok;
+  }
+  // 手機先同步複製（execCommand 在點擊手勢內），成功後立刻開新分頁
+  // 才不會被彈出視窗攔截；同步失敗才退回 Clipboard API。
+  function copyTextSync(text) {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    try { textarea.setSelectionRange(0, text.length); } catch (e) { /* 部分瀏覽器不支援 */ }
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    textarea.remove();
+    return ok;
+  }
+  async function copyTextForMobile(text) {
+    if (copyTextSync(text)) return true;
+    return copyText(text, '全部資料', true);
   }
   btnCopyAll.addEventListener('click', () => copyText(state.packTSV, '全部資料'));
 

@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.27-18';
+  const GSB_VERSION = 'v2026.12.27-19';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -809,6 +809,47 @@
   const TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
   const TRANSFER_URL = 'https://hot-ice-cream.github.io/ChunithmListPublic/#gsb-transfer';
   const TRANSFER_TIMEOUT_MS = 15000;
+
+  // 手機新分頁常斷 opener，postMessage 傳不過去；手機改先複製
+  // 單包到剪貼簿，再開小工具由使用者按「貼上匯入」長按貼上。
+  // 桌面維持原本 postMessage 一鍵傳輸不變。
+  const MOBILE_TRANSFER_URL = TRANSFER_URL.replace('#gsb-transfer', '#gsb-paste');
+  function isMobileDevice(info) {
+    const d = info || {
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      maxTouchPoints: typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0,
+      innerWidth: typeof window !== 'undefined' ? window.innerWidth : 0,
+      coarsePointer: typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(pointer: coarse)').matches : false,
+    };
+    const ua = String(d.userAgent || '');
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+    // iPad Safari 桌面模式 UA 像 Mac，靠觸控點分辨。
+    if (/Macintosh/i.test(ua) && (d.maxTouchPoints || 0) > 1) return true;
+    return (d.innerWidth || 0) > 0 && d.innerWidth <= 820
+      && ((d.maxTouchPoints || 0) > 0 || !!d.coarsePointer);
+  }
+  async function startMobileTransfer(tsv, onStatus, env) {
+    env = env || {};
+    const copy = env.copyText || (async () => false);
+    const openWindow = env.openWindow || ((u) => window.open(u, '_blank'));
+    onStatus('複製全部資料中…');
+    let copied = false;
+    try { copied = !!(await copy(tsv)); } catch (e) { copied = false; }
+    if (!copied) {
+      onStatus('複製失敗，未開啟小工具。請按「複製全部」手動複製，'
+        + '再開啟小工具按「貼上匯入」。');
+      return { copied: false, opened: false, popup: null };
+    }
+    const popup = openWindow(MOBILE_TRANSFER_URL);
+    if (!popup) {
+      onStatus('已複製全部資料 ✓ 新分頁被擋下了，請手動開啟小工具，'
+        + '再按「貼上匯入」長按貼上。');
+      return { copied: true, opened: false, popup: null };
+    }
+    onStatus('已複製全部資料 ✓ 已開啟小工具，請在網站按「貼上匯入」，再長按貼上。');
+    return { copied: true, opened: true, popup };
+  }
   function startTransfer(tsv, onStatus, env) {
     env = env || {};
     const openWindow = env.openWindow || ((u) => window.open(u, '_blank'));
@@ -931,6 +972,26 @@
       return ok;
     }
   }
+  // 手機先同步複製（execCommand 在點擊手勢內），成功後立刻開新分頁
+  // 才不會被彈出視窗攔截；同步失敗才退回 Clipboard API。
+  function copyTextSync(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { ta.setSelectionRange(0, text.length); } catch (e) { /* 部分瀏覽器不支援 */ }
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  async function copyTextForMobile(text) {
+    if (copyTextSync(text)) return true;
+    return copyText(text);
+  }
   function renderButtons(packData, warnings) {
     // 單包格式只有一顆「複製全部」；部分段落失敗也照樣產出，
     // 缺什麼寫在警告裡，由使用者決定要不要貼。
@@ -956,11 +1017,17 @@
     transferBtn.type = 'button';
     transferBtn.style.cssText = 'background:#177245;color:#fff;border:1px solid #177245;'
       + 'border-radius:8px;padding:12px 14px;cursor:pointer;font-size:14px;font-weight:700';
-    transferBtn.textContent = '傳到網站看';
+    const mobile = isMobileDevice();
+    transferBtn.textContent = mobile ? '複製並開啟小工具' : '傳到網站看';
     const transferStatus = document.createElement('div');
     transferStatus.style.cssText = 'width:100%;font-size:12.5px;color:#9aa3b5';
+    if (mobile) {
+      transferStatus.textContent = '手機版：先複製全部資料，再開啟小工具按「貼上匯入」。';
+    }
     transferBtn.addEventListener('click', () => {
-      startTransfer(tsv, (message) => { transferStatus.textContent = message; });
+      const show = (message) => { transferStatus.textContent = message; };
+      if (mobile) startMobileTransfer(tsv, show, { copyText: copyTextForMobile });
+      else startTransfer(tsv, show);
     });
     box.appendChild(transferBtn);
     box.appendChild(transferStatus);
@@ -1107,6 +1174,7 @@
     extractToken, errorCodeOf, isLoginHtml, isSupportedLocation, CHUNITHM_HOME_URL,
     PACK_SECTIONS, PACK_HEADERS, PACK_HINT, DETAIL_HEADERS, LINKED_GATES, GATE_ICON_HASH,
     TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL, TRANSFER_TIMEOUT_MS, startTransfer,
+    MOBILE_TRANSFER_URL, isMobileDevice, startMobileTransfer,
     constantsCount: CONSTANTS.size,
     unknownImgs,
   };

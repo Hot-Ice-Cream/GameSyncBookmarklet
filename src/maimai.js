@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.27-18';
+  var GSB_VERSION = 'v2026.12.27-19';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -833,6 +833,48 @@
   var TRANSFER_ORIGIN = 'https://hot-ice-cream.github.io';
   var TRANSFER_URL = 'https://hot-ice-cream.github.io/MaimaiListPublic/#gsb-transfer';
   var TRANSFER_TIMEOUT_MS = 15000;
+
+  // 手機新分頁常斷 opener，postMessage 傳不過去；手機改先複製
+  // 單包到剪貼簿，再開小工具由使用者按「貼上匯入」長按貼上。
+  // 桌面維持原本 postMessage 一鍵傳輸不變。
+  var MOBILE_TRANSFER_URL = TRANSFER_URL.replace('#gsb-transfer', '#gsb-paste');
+  function isMobileDevice(info) {
+    var d = info || {
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      maxTouchPoints: typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0,
+      innerWidth: typeof window !== 'undefined' ? window.innerWidth : 0,
+      coarsePointer: typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(pointer: coarse)').matches : false
+    };
+    var ua = String(d.userAgent || '');
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+    if (/Macintosh/i.test(ua) && (d.maxTouchPoints || 0) > 1) return true;
+    return (d.innerWidth || 0) > 0 && d.innerWidth <= 820 &&
+      ((d.maxTouchPoints || 0) > 0 || !!d.coarsePointer);
+  }
+  function startMobileTransfer(tsv, onStatus, env) {
+    env = env || {};
+    var copy = env.copyText || function () { return Promise.resolve(false); };
+    var openWindow = env.openWindow || function (u) { return window.open(u, '_blank'); };
+    onStatus('複製全部資料中…');
+    return Promise.resolve().then(function () { return copy(tsv); })
+      .then(function (ok) { return !!ok; }, function () { return false; })
+      .then(function (copied) {
+        if (!copied) {
+          onStatus('複製失敗，未開啟小工具。請按「複製全部」手動複製，' +
+            '再開啟小工具按「貼上匯入」。');
+          return { copied: false, opened: false, popup: null };
+        }
+        var popup = openWindow(MOBILE_TRANSFER_URL);
+        if (!popup) {
+          onStatus('已複製全部資料 ✓ 新分頁被擋下了，請手動開啟小工具，' +
+            '再按「貼上匯入」長按貼上。');
+          return { copied: true, opened: false, popup: null };
+        }
+        onStatus('已複製全部資料 ✓ 已開啟小工具，請在網站按「貼上匯入」，再長按貼上。');
+        return { copied: true, opened: true, popup: popup };
+      });
+  }
   function startTransfer(tsv, onStatus, env) {
     env = env || {};
     var openWindow = env.openWindow || function (u) { return window.open(u, '_blank'); };
@@ -906,6 +948,28 @@
       return navigator.clipboard.writeText(text);
     }
     return Promise.reject(new Error('clipboard unavailable'));
+  }
+
+  // 手機先同步複製（execCommand 在點擊手勢內），成功後立刻開新分頁
+  // 才不會被彈出視窗攔截；同步失敗才退回 Clipboard API。
+  function copyTextSync(text) {
+    var textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    try { textarea.setSelectionRange(0, text.length); } catch (e) { /* 部分瀏覽器不支援 */ }
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(textarea);
+    return ok;
+  }
+  function copyTextForMobile(text) {
+    if (copyTextSync(text)) return Promise.resolve(true);
+    return copyText(text).then(function () { return true; },
+      function () { return false; });
   }
 
   function copyTextFallback(text) {
@@ -1046,13 +1110,20 @@
       transferBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:12px;' +
         'cursor:pointer;border:1px solid #177245;border-radius:8px;' +
         'background:#177245;color:#fff;font-weight:bold';
-      transferBtn.textContent = '傳到網站看';
+      var mobile = isMobileDevice();
+      transferBtn.textContent = mobile ? '複製並開啟小工具' : '傳到網站看';
       var transferStatus = document.createElement('div');
       transferStatus.style.cssText = 'margin:6px 0;color:#555';
+      if (mobile) {
+        transferStatus.textContent = '手機版：先複製全部資料，再開啟小工具按「貼上匯入」。';
+      }
       transferBtn.onclick = function () {
-        startTransfer(packTsv, function (message) {
-          transferStatus.textContent = message;
-        });
+        var show = function (message) { transferStatus.textContent = message; };
+        if (mobile) {
+          startMobileTransfer(packTsv, show, { copyText: copyTextForMobile });
+        } else {
+          startTransfer(packTsv, show);
+        }
       };
       body.appendChild(transferBtn);
       body.appendChild(transferStatus);
@@ -1139,7 +1210,10 @@
     TRANSFER_ORIGIN: TRANSFER_ORIGIN,
     TRANSFER_URL: TRANSFER_URL,
     TRANSFER_TIMEOUT_MS: TRANSFER_TIMEOUT_MS,
-    startTransfer: startTransfer
+    startTransfer: startTransfer,
+    MOBILE_TRANSFER_URL: MOBILE_TRANSFER_URL,
+    isMobileDevice: isMobileDevice,
+    startMobileTransfer: startMobileTransfer
   };
   if (typeof window !== 'undefined') window.__GSB_MAIMAI__ = api;
   globalThis.__GSB_MAIMAI__ = api;
