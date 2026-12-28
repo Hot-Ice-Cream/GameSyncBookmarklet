@@ -99,7 +99,8 @@ target 會重用已開的小工具分頁（opener 不更新、僅 hash 變化
   www.blablalink.com；妮姬 /shiftyspad 路徑檢查維持 src 內），
   網域不對直接顯示「這支書籤要在 XX 網站使用」導向面板、不載 src
   （FB 等網站 CSP 擋外部 script 時，src 內的錯頁面板根本出不來）；
-  手機短碼同樣先擋網域，錯網域 confirm 後導向正確網站。已裝舊
+  手機短碼同樣先擋網域，錯網域 confirm 後導向正確網站。載入
+  失敗面板除「開啟安裝頁」外另有「前往官網」連結（各遊戲官網）。已裝舊
   書籤要重新拖一次（手機重新複製）才有新 loader，面板功能熱更新
   不含 loader 本體。網域正確才載入，載入兩路：先 script 標籤
   載入，onerror 或
