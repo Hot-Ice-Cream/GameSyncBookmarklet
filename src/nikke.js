@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.28-3';
+  const GSB_VERSION = 'v2026.12.28-4';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -979,7 +979,7 @@
       done = true;
       cleanup();
       onStatus(message);
-      // 主傳輸失敗才通知面板顯示備援按鈕（預設隱藏，v2026.12.28-3）。
+      // 主傳輸失敗才通知面板顯示備援按鈕（預設隱藏，v2026.12.28-4）。
       if (failed && env.onFailure) env.onFailure();
     }
     function onMessage(event) {
@@ -1190,7 +1190,7 @@
   btnTransfer.style.cssText = 'display:inline-block;background:#177245;color:#fff;' +
     'border-radius:8px;padding:12px;cursor:pointer;font-size:14px;font-weight:700;' +
     'text-decoration:none;text-align:center;pointer-events:none;opacity:.55';
-  // 備援按鈕預設隱藏（v2026.12.28-3）：主傳輸失敗才顯示並啟用；
+  // 備援按鈕預設隱藏（v2026.12.28-4）：主傳輸失敗才顯示並啟用；
   // 重試主傳輸先收回，進行中/成功不顯示。
   btnTransferFallback.style.cssText = 'display:none;background:#2a3242;color:#c6cdd9;border:1px solid #4a5468;' +
     'border-radius:8px;padding:12px;cursor:pointer;font-size:13px';

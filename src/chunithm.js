@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.28-3';
+  const GSB_VERSION = 'v2026.12.28-4';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -970,7 +970,7 @@
       done = true;
       cleanup();
       onStatus(message);
-      // 主傳輸失敗才通知面板顯示備援按鈕（預設隱藏，v2026.12.28-3）。
+      // 主傳輸失敗才通知面板顯示備援按鈕（預設隱藏，v2026.12.28-4）。
       if (failed && env.onFailure) env.onFailure();
     }
     function onMessage(event) {
@@ -1140,7 +1140,7 @@
     transferStatus.style.cssText = 'width:100%;font-size:12.5px;color:#9aa3b5';
     transferStatus.textContent = '點「傳到網站看」開新分頁，網站準備好會自動收到成績。';
     const showTransfer = (message) => { transferStatus.textContent = message; };
-    // 備援按鈕預設隱藏（v2026.12.28-3）：主傳輸失敗才顯示並啟用；
+    // 備援按鈕預設隱藏（v2026.12.28-4）：主傳輸失敗才顯示並啟用；
     // 重試主傳輸先收回，進行中/成功不顯示。
     let fallbackBtn = null;
     const hideFallback = () => {
