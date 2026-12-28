@@ -94,7 +94,15 @@ target 會重用已開的小工具分頁（opener 不更新、僅 hash 變化
 
 - 每遊戲一顆**熱更新版**（約 1.2 KB 載入器）：按下後從 GitHub Pages
   載最新版 `src/<遊戲>.js` 執行（帶 cache-bust 參數避免吃舊快取），
-  之後推新版不用重拖書籤。載入兩路：先 script 標籤載入，onerror 或
+  之後推新版不用重拖書籤。loader 先比對 hostname（maimai
+  maimaidx-eng.com、CHUNITHM chunithm-net-eng.com、妮姬
+  www.blablalink.com；妮姬 /shiftyspad 路徑檢查維持 src 內），
+  網域不對直接顯示「這支書籤要在 XX 網站使用」導向面板、不載 src
+  （FB 等網站 CSP 擋外部 script 時，src 內的錯頁面板根本出不來）；
+  手機短碼同樣先擋網域，錯網域 confirm 後導向正確網站。已裝舊
+  書籤要重新拖一次（手機重新複製）才有新 loader，面板功能熱更新
+  不含 loader 本體。網域正確才載入，載入兩路：先 script 標籤
+  載入，onerror 或
   5 秒逾時（逾時先移除 script 標籤防重複執行）改 fetch 抓 JS 文字後
   eval（Pages 有 CORS `*`）；兩路都失敗（多半遊戲網站 CSP 擋外部
   載入，或連不到 Pages）面板顯示失敗訊息與安裝頁連結，請確認網路
