@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2026.12.28-2';
+  var GSB_VERSION = 'v2026.12.28-3';
 
   // ------------------------------------------------------------------
   // 常數（與 maimai_sync.py / config.py 一致）
@@ -992,9 +992,11 @@
       }
       if (activeTransferCleanup === cleanup) activeTransferCleanup = null;
     }
-    function finish(message) {
+    function finish(message, failed) {
       if (done) return;
       done = true; cleanup(); onStatus(message);
+      // 主傳輸失敗才通知面板顯示備援按鈕（預設隱藏，v2026.12.28-3）。
+      if (failed && env.onFailure) env.onFailure();
     }
     function sendData(target) {
       sends++;
@@ -1020,7 +1022,7 @@
         } else {
           var detail = event.data.error || event.data.message || '';
           finish('網站回報傳輸失敗' + (detail ? '：' + detail : '') +
-            '，請改用下方「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+            '，請改用下方「備援傳輸（網址/複製）」或「複製全部」貼試算表。', true);
         }
       }
     }
@@ -1028,21 +1030,22 @@
     activeTransferCleanup = cleanup;
     timer = setTimer(function () {
       finish('傳輸未完成（逾時，已送 ' + sends + ' 次），請改用下方' +
-        '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+        '「備援傳輸（網址/複製）」或「複製全部」貼試算表。', true);
     }, TRANSFER_TIMEOUT_MS);
     onStatus('等待網站準備好…（新分頁開啟後會自動傳送）');
     if (env.openWindow) {
       try { popup = env.openWindow(TRANSFER_URL); } catch (e) { popup = null; }
       if (!popup) {
         finish('新分頁被擋下了，請允許彈出視窗後再按一次，或改用下方' +
-          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。', true);
         return false;
       }
       peer = popup;
       if (env.setInterval) {
         pollTimer = env.setInterval(function () {
           if (popup.closed && !done) {
-            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」。');
+            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」，' +
+              '或改用下方「備援傳輸（網址/複製）」。', true);
           }
         }, 500);
         resendTimer = env.setInterval(function () {
@@ -1234,7 +1237,20 @@
       transferStatus.style.cssText = 'margin:6px 0;color:#555';
       transferStatus.textContent = '點「傳到網站看」開新分頁，網站準備好會自動收到成績。';
       var showTransfer = function (message) { transferStatus.textContent = message; };
+      // 備援按鈕預設隱藏（v2026.12.28-3）：主傳輸失敗才顯示並啟用；
+      // 重試主傳輸先收回，進行中/成功不顯示。
+      var fallbackBtn = null;
+      var hideFallback = function () {
+        if (fallbackBtn) fallbackBtn.style.display = 'none';
+      };
+      var showFallback = function () {
+        if (fallbackBtn) {
+          fallbackBtn.disabled = false;
+          fallbackBtn.style.display = 'block';
+        }
+      };
       transferBtn.onclick = function (event) {
+        hideFallback();
         if (!isMobileDevice()) {
           // 桌面：恢復 v9-v21 window.open 新分頁，具名 target
           // 會重用已開小工具分頁導致 opener/ready 遺失。
@@ -1242,19 +1258,22 @@
           startTransfer(packTsv, showTransfer, {
             openWindow: function (u) { return window.open(u, uniqueTransferTarget()); },
             setInterval: function (f, ms) { return window.setInterval(f, ms); },
-            clearInterval: function (id) { window.clearInterval(id); }
+            clearInterval: function (id) { window.clearInterval(id); },
+            onFailure: showFallback
           });
         } else {
           // 手機真連結：每次點擊前換唯一具名 target，不重用舊分頁。
           transferBtn.target = uniqueTransferTarget();
-          startTransfer(packTsv, showTransfer);
+          startTransfer(packTsv, showTransfer, { onFailure: showFallback });
         }
       };
       body.appendChild(transferBtn);
       // 備援傳輸：網址帶資料同分頁跳轉，不支援/太長退回複製貼上。
-      var fallbackBtn = document.createElement('button');
+      // 預設隱藏＋停用，主傳輸失敗（showFallback）才出現。
+      fallbackBtn = document.createElement('button');
       fallbackBtn.type = 'button';
-      fallbackBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:10px;' +
+      fallbackBtn.disabled = true;
+      fallbackBtn.style.cssText = 'display:none;width:100%;margin:6px 0;padding:10px;' +
         'cursor:pointer;border:1px solid #bbb;border-radius:8px;background:#fafafa;color:#555';
       fallbackBtn.textContent = '備援傳輸（網址/複製）';
       fallbackBtn.onclick = function () {

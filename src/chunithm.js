@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.28-2';
+  const GSB_VERSION = 'v2026.12.28-3';
 
   const BASE = 'https://chunithm-net-eng.com';
   const CHUNITHM_HOME_URL = BASE + '/mobile/';
@@ -965,11 +965,13 @@
       if (pollTimer !== null && env.clearInterval) env.clearInterval(pollTimer);
       if (activeTransferCleanup === cleanup) activeTransferCleanup = null;
     }
-    function finish(message) {
+    function finish(message, failed) {
       if (done) return;
       done = true;
       cleanup();
       onStatus(message);
+      // 主傳輸失敗才通知面板顯示備援按鈕（預設隱藏，v2026.12.28-3）。
+      if (failed && env.onFailure) env.onFailure();
     }
     function onMessage(event) {
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
@@ -991,7 +993,7 @@
         } else {
           var detail = event.data.error || event.data.message || '';
           finish('網站回報傳輸失敗' + (detail ? '：' + detail : '') +
-            '，請改用下方「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+            '，請改用下方「備援傳輸（網址/複製）」或「複製全部」貼試算表。', true);
         }
       }
     }
@@ -999,7 +1001,7 @@
     activeTransferCleanup = cleanup;
     timer = setTimer(function () {
       finish('傳輸未完成（逾時），請改用下方「備援傳輸（網址/複製）」' +
-        '或「複製全部」貼試算表。');
+        '或「複製全部」貼試算表。', true);
     }, TRANSFER_TIMEOUT_MS);
     onStatus('等待網站準備好…（新分頁開啟後會自動傳送）');
     // 桌面分流（v-24/v-25）：env.openWindow 時在點擊手勢內同步
@@ -1010,14 +1012,15 @@
       try { popup = env.openWindow(TRANSFER_URL); } catch (e) { popup = null; }
       if (!popup) {
         finish('新分頁被擋下了，請允許彈出視窗後再按一次，或改用下方' +
-          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。', true);
         return false;
       }
       expectedPeer = popup;
       if (env.setInterval) {
         pollTimer = env.setInterval(function () {
           if (popup.closed && !done) {
-            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」。');
+            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」，' +
+              '或改用下方「備援傳輸（網址/複製）」。', true);
           }
         }, 500);
       }
@@ -1137,24 +1140,40 @@
     transferStatus.style.cssText = 'width:100%;font-size:12.5px;color:#9aa3b5';
     transferStatus.textContent = '點「傳到網站看」開新分頁，網站準備好會自動收到成績。';
     const showTransfer = (message) => { transferStatus.textContent = message; };
+    // 備援按鈕預設隱藏（v2026.12.28-3）：主傳輸失敗才顯示並啟用；
+    // 重試主傳輸先收回，進行中/成功不顯示。
+    let fallbackBtn = null;
+    const hideFallback = () => {
+      if (fallbackBtn) fallbackBtn.style.display = 'none';
+    };
+    const showFallback = () => {
+      if (fallbackBtn) {
+        fallbackBtn.disabled = false;
+        fallbackBtn.style.display = '';
+      }
+    };
     transferBtn.addEventListener('click', (event) => {
+      hideFallback();
       if (!isMobileDevice()) {
         event.preventDefault();
         startTransfer(tsv, showTransfer, {
           openWindow: (u) => window.open(u, uniqueTransferTarget()),
           setInterval: (f, ms) => window.setInterval(f, ms),
           clearInterval: (id) => window.clearInterval(id),
+          onFailure: showFallback,
         });
       } else {
         transferBtn.target = uniqueTransferTarget();
-        startTransfer(tsv, showTransfer);
+        startTransfer(tsv, showTransfer, { onFailure: showFallback });
       }
     });
     box.appendChild(transferBtn);
     // 備援傳輸：網址帶資料同分頁跳轉，不支援/太長退回複製貼上。
-    const fallbackBtn = document.createElement('button');
+    // 預設隱藏＋停用，主傳輸失敗（showFallback）才出現。
+    fallbackBtn = document.createElement('button');
     fallbackBtn.type = 'button';
-    fallbackBtn.style.cssText = 'background:#2a2e37;color:#c9cedb;border:1px solid #454b59;'
+    fallbackBtn.disabled = true;
+    fallbackBtn.style.cssText = 'display:none;background:#2a2e37;color:#c9cedb;border:1px solid #454b59;'
       + 'border-radius:8px;padding:12px 14px;cursor:pointer;font-size:13px';
     fallbackBtn.textContent = '備援傳輸（網址/複製）';
     fallbackBtn.addEventListener('click', () => {

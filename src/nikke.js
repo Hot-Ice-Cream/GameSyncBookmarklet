@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.28-2';
+  const GSB_VERSION = 'v2026.12.28-3';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -974,11 +974,13 @@
       if (pollTimer !== null && env.clearInterval) env.clearInterval(pollTimer);
       if (activeTransferCleanup === cleanup) activeTransferCleanup = null;
     }
-    function finish(message) {
+    function finish(message, failed) {
       if (done) return;
       done = true;
       cleanup();
       onStatus(message);
+      // 主傳輸失敗才通知面板顯示備援按鈕（預設隱藏，v2026.12.28-3）。
+      if (failed && env.onFailure) env.onFailure();
     }
     function onMessage(event) {
       if (!event || event.origin !== TRANSFER_ORIGIN || !event.source ||
@@ -1000,7 +1002,7 @@
         } else {
           var detail = event.data.error || event.data.message || '';
           finish('網站回報傳輸失敗' + (detail ? '：' + detail : '') +
-            '，請改用下方「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+            '，請改用下方「備援傳輸（網址/複製）」或「複製全部」貼試算表。', true);
         }
       }
     }
@@ -1008,7 +1010,7 @@
     activeTransferCleanup = cleanup;
     timer = setTimer(function () {
       finish('傳輸未完成（逾時），請改用下方「備援傳輸（網址/複製）」' +
-        '或「複製全部」貼試算表。');
+        '或「複製全部」貼試算表。', true);
     }, TRANSFER_TIMEOUT_MS);
     onStatus('等待網站準備好…（新分頁開啟後會自動傳送）');
     // 桌面分流（v-24/v-25）：env.openWindow 時在點擊手勢內同步
@@ -1019,14 +1021,15 @@
       try { popup = env.openWindow(TRANSFER_URL); } catch (e) { popup = null; }
       if (!popup) {
         finish('新分頁被擋下了，請允許彈出視窗後再按一次，或改用下方' +
-          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。');
+          '「備援傳輸（網址/複製）」或「複製全部」貼試算表。', true);
         return false;
       }
       expectedPeer = popup;
       if (env.setInterval) {
         pollTimer = env.setInterval(function () {
           if (popup.closed && !done) {
-            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」。');
+            finish('小工具視窗已關閉，傳輸未完成，請再按一次「傳到網站看」，' +
+              '或改用下方「備援傳輸（網址/複製）」。', true);
           }
         }, 500);
       }
@@ -1187,8 +1190,15 @@
   btnTransfer.style.cssText = 'display:inline-block;background:#177245;color:#fff;' +
     'border-radius:8px;padding:12px;cursor:pointer;font-size:14px;font-weight:700;' +
     'text-decoration:none;text-align:center;pointer-events:none;opacity:.55';
-  btnTransferFallback.style.cssText = 'background:#2a3242;color:#c6cdd9;border:1px solid #4a5468;' +
+  // 備援按鈕預設隱藏（v2026.12.28-3）：主傳輸失敗才顯示並啟用；
+  // 重試主傳輸先收回，進行中/成功不顯示。
+  btnTransferFallback.style.cssText = 'display:none;background:#2a3242;color:#c6cdd9;border:1px solid #4a5468;' +
     'border-radius:8px;padding:12px;cursor:pointer;font-size:13px';
+  const hideFallback = () => { btnTransferFallback.style.display = 'none'; };
+  const showFallback = () => {
+    btnTransferFallback.disabled = false;
+    btnTransferFallback.style.display = '';
+  };
   // 傳到網站看（MMBL 式真連結）：點擊先註冊監聽（不
   // preventDefault），網站 ready 後才傳 TSV；手機桌面統一。
   // tsv 與複製全部同一份 state.packTSV。
@@ -1197,16 +1207,19 @@
       event.preventDefault();
       return;
     }
+    hideFallback();
     if (!isMobileDevice()) {
       event.preventDefault();
       startTransfer(state.packTSV, (message) => setStatus(message), {
         openWindow: (u) => window.open(u, uniqueTransferTarget()),
         setInterval: (f, ms) => window.setInterval(f, ms),
         clearInterval: (id) => window.clearInterval(id),
+        onFailure: showFallback,
       });
     } else {
       btnTransfer.target = uniqueTransferTarget();
-      startTransfer(state.packTSV, (message) => setStatus(message));
+      startTransfer(state.packTSV, (message) => setStatus(message),
+        { onFailure: showFallback });
     }
   });
   // 備援傳輸：網址帶資料同分頁跳轉，不支援/太長退回複製貼上。
@@ -1238,7 +1251,9 @@
     btnTransfer.removeAttribute('aria-disabled');
     btnTransfer.style.pointerEvents = '';
     btnTransfer.style.opacity = '';
-    btnTransferFallback.disabled = false;
+    // 抓取成功不顯示備援：維持隱藏＋停用，主傳輸失敗才出現。
+    btnTransferFallback.disabled = true;
+    btnTransferFallback.style.display = 'none';
   }
   function hideCopyArea() { copyAreaEl.style.display = 'none'; }
   function showPopupButton() { popupActionEl.style.display = ''; }
