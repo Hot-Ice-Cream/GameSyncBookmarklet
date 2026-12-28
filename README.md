@@ -301,9 +301,3 @@ noopener，使用者點開小工具保留 opener，網站 ready 後書籤才
   連小工具；三支書籤版本同步 bump。
 - v2026.12.28-1：Phigros 頁拿掉作者個人連結，入口只留小工具；
   三支書籤版本同步 bump。
-- v2026.12.28-2：妮姬個人版直接傳試算表（共用陣容回寫同一支
-  Apps Script 與同一組密碼，新增 action 分流寫「資料」分頁，
-  陣容回寫不動）。公開版面板不顯示此按鈕，個人書籤設旗標才啟用；
-  Web App URL 由使用者輸入存瀏覽器 localStorage，公開程式不寫死
-  個人 URL/密碼。Apps Script 程式與個人安裝說明在
-  `apps-script/`（不進公開 hub）。

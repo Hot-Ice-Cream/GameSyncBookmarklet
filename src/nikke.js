@@ -51,7 +51,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2026.12.28-2';
+  const GSB_VERSION = 'v2026.12.28-1';
 
   const API_BASE = 'https://api.blablalink.com';
   const CHARACTERS_URL = API_BASE + '/api/game/proxy/Game/GetUserCharacters';
@@ -1034,78 +1034,6 @@
     return true;
   }
 
-
-  // 個人版直接傳試算表（v2026.12.28-2）：共用妮姬陣容回寫同一支
-  // Apps Script 與同一組密碼，新增 action:'nikkeData' 分支寫「資料」
-  // 分頁，陣容回寫流程不動。公開版不顯示此按鈕：個人書籤載入器先設
-  // localStorage 旗標才啟用；公開 src 不寫死個人 Web App URL 或密碼，
-  // URL 由使用者第一次輸入後存 localStorage（blablalink origin），
-  // 密碼每次由面板表單輸入（Chrome 密碼管理員可記住），不存 localStorage。
-  const SHEET_RELAY_ACTION = 'nikkeData';
-  const SHEET_RELAY_ENABLED_KEY = 'gsbNikkeSheetRelayEnabled';
-  const SHEET_RELAY_URL_KEY = 'gsbNikkeSheetRelayUrl';
-  function sheetRelayEnabled(env) {
-    env = env || {};
-    if (env.enabled) return true;
-    try {
-      const storage = env.localStorage ||
-        (typeof localStorage !== 'undefined' ? localStorage : null);
-      return !!storage && storage.getItem(SHEET_RELAY_ENABLED_KEY) === '1';
-    } catch (e) { return false; }
-  }
-  function validateSheetRelayUrl(url) {
-    const text = String(url || '').trim();
-    let parsed;
-    try { parsed = new URL(text); } catch (e) { return null; }
-    if (parsed.protocol !== 'https:' ||
-        parsed.hostname !== 'script.google.com' ||
-        !/^\/macros\/s\/[^/]+\/(exec|dev)$/.test(parsed.pathname)) return null;
-    return text;
-  }
-  function parseSheetRelayResponse(text) {
-    const body = String(text || '').trim();
-    if (body === 'bad password') {
-      return { ok: false, error: '密碼不對（與陣容回寫同一組密碼）' };
-    }
-    try {
-      const data = JSON.parse(body);
-      if (data && data.ok) {
-        return { ok: true, rows: data.rows || 0, characters: data.characters || 0 };
-      }
-      return { ok: false, error: (data && (data.error || data.message)) || 'Apps Script 回報失敗' };
-    } catch (e) {
-      return { ok: false, error: 'Apps Script 回應無法解析' +
-        (body ? '：' + body.slice(0, 80) : '（空回應）') +
-        '。請確認已貼上含 nikkeData 的新版程式碼並重新部署新版本。' };
-    }
-  }
-  // fetch 以 text/plain 送 JSON（同陣容回寫，免 CORS preflight）；
-  // 嘗試讀回 JSON 確認列數。讀不到回應時不自動重送（伺服器可能已寫入），
-  // 提示開試算表確認，避免重複寫入疑慮（寫入本身是整頁覆蓋、冪等）。
-  function sendSheetData(tsv, password, url, env) {
-    env = env || {};
-    const fetchFn = env.fetch || (typeof fetch !== 'undefined' ? fetch : null);
-    const validUrl = validateSheetRelayUrl(url);
-    if (!validUrl) {
-      return Promise.resolve({ ok: false, error: 'Web App URL 格式不對，應為 https://script.google.com/macros/s/…/exec' });
-    }
-    if (!password) return Promise.resolve({ ok: false, error: '請輸入密碼' });
-    if (!fetchFn) return Promise.resolve({ ok: false, error: '此瀏覽器不支援 fetch' });
-    return fetchFn(validUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        password: password, action: SHEET_RELAY_ACTION, tsv: tsv,
-        sentAt: new Date().toISOString(),
-      }),
-    }).then(function (res) { return res.text(); })
-      .then(parseSheetRelayResponse)
-      .catch(function () {
-        return { ok: false, unknown: true,
-          error: '送出後讀不到回應，資料可能已寫入。請開試算表「資料」分頁確認，不要急著重送；若沒寫入，檢查網路與部署權限後再試。' };
-      });
-  }
-
   // 暴露純函式供 node 測試（及除錯）；不含任何身份資料。
   const api = {
     NAME_MAP,
@@ -1146,9 +1074,6 @@
     SHIFTY_PAD_HOME_URL,
     TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL,
     TRANSFER_TIMEOUT_MS, uniqueTransferTarget, startTransfer,
-    SHEET_RELAY_ACTION, SHEET_RELAY_ENABLED_KEY, SHEET_RELAY_URL_KEY,
-    sheetRelayEnabled, validateSheetRelayUrl, parseSheetRelayResponse,
-    sendSheetData,
     MOBILE_TRANSFER_URL, MOBILE_DATA_MAX_URL_LENGTH, encodeGsbData,
     decodeGsbData, buildMobileDataUrl, isMobileDevice, startMobileTransfer,
   };
@@ -1230,28 +1155,7 @@
     // 使用者點開小工具保留 opener；成功前 aria-disabled＋不可點。
     '<a id="gsb-transfer" href="' + TRANSFER_URL + '" target="' + uniqueTransferTarget() + '" ' +
     'aria-disabled="true">傳到網站看</a>' +
-    '<button id="gsb-transfer-fallback" disabled>備援傳輸（網址/複製）</button>' +
-    // 個人版直接傳試算表：預設隱藏，個人書籤設旗標才顯示（公開版不變）。
-    '<button id="gsb-sheet-relay" disabled style="display:none">直接傳到試算表</button></div>' +
-    '<form id="gsb-sheet-form" style="display:none;margin-top:10px">' +
-    '<label style="display:block;font-size:13px;color:#c6cdd9">Apps Script Web App URL' +
-    '<input id="gsb-sheet-url" type="url" autocomplete="url" ' +
-    'placeholder="https://script.google.com/macros/s/…/exec" ' +
-    'style="width:100%;box-sizing:border-box;margin-top:4px;padding:10px;border-radius:8px;' +
-    'border:1px solid #4a5468;background:#141a26;color:#f2f4f8"></label>' +
-    '<input type="text" name="username" autocomplete="username" value="nikke-sheet" ' +
-    'style="display:none" aria-hidden="true" tabindex="-1">' +
-    '<label style="display:block;font-size:13px;color:#c6cdd9;margin-top:8px">密碼（與陣容回寫同一組）' +
-    '<input id="gsb-sheet-password" name="password" type="password" ' +
-    'autocomplete="current-password" ' +
-    'style="width:100%;box-sizing:border-box;margin-top:4px;padding:10px;border-radius:8px;' +
-    'border:1px solid #4a5468;background:#141a26;color:#f2f4f8"></label>' +
-    '<button id="gsb-sheet-submit" type="submit" ' +
-    'style="margin-top:10px;background:#7c3aed;color:#fff;border:none;border-radius:8px;' +
-    'padding:12px;cursor:pointer;font-size:14px;font-weight:700">送出到「資料」分頁</button>' +
-    '<div style="margin-top:6px;color:#c6cdd9;font-size:13px">' +
-    '會清空「資料」分頁舊內容後整包寫入，「陣容」分頁不動。' +
-    'URL 只存在這台裝置的瀏覽器，密碼不保存（可讓 Chrome 記住）。</div></form>' +
+    '<button id="gsb-transfer-fallback" disabled>備援傳輸（網址/複製）</button></div>' +
     '<div id="gsb-copy-hint" style="margin-top:10px;color:#c6cdd9;font-size:13px">' +
     '按「傳到網站看」直接把數據傳到公開小工具看，不經試算表；' +
     '或複製後貼到試算表「資料」分頁的 <b>A1</b>（含表頭）。' +
@@ -1268,10 +1172,6 @@
   const btnCopyAll = panel.querySelector('#gsb-copy-all');
   const btnTransfer = panel.querySelector('#gsb-transfer');
   const btnTransferFallback = panel.querySelector('#gsb-transfer-fallback');
-  const btnSheetRelay = panel.querySelector('#gsb-sheet-relay');
-  const sheetForm = panel.querySelector('#gsb-sheet-form');
-  const sheetUrlInput = panel.querySelector('#gsb-sheet-url');
-  const sheetPasswordInput = panel.querySelector('#gsb-sheet-password');
   const copyAreaEl = panel.querySelector('#gsb-copy-area');
   const popupActionEl = panel.querySelector('#gsb-popup-action');
   const btnPopup = panel.querySelector('#gsb-popup-btn');
@@ -1289,48 +1189,6 @@
     'text-decoration:none;text-align:center;pointer-events:none;opacity:.55';
   btnTransferFallback.style.cssText = 'background:#2a3242;color:#c6cdd9;border:1px solid #4a5468;' +
     'border-radius:8px;padding:12px;cursor:pointer;font-size:13px';
-  btnSheetRelay.style.cssText = 'background:#7c3aed;color:#fff;border:none;' +
-    'border-radius:8px;padding:12px;cursor:pointer;font-size:14px;font-weight:700';
-  if (sheetRelayEnabled()) {
-    btnSheetRelay.style.display = '';
-    try { sheetUrlInput.value = localStorage.getItem(SHEET_RELAY_URL_KEY) || ''; }
-    catch (e) { /* localStorage 不可用時每次手填 */ }
-  }
-  btnSheetRelay.addEventListener('click', () => {
-    sheetForm.style.display = sheetForm.style.display === 'none' ? '' : 'none';
-    if (sheetForm.style.display === '') {
-      (sheetUrlInput.value ? sheetPasswordInput : sheetUrlInput).focus();
-    }
-  });
-  sheetForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const url = validateSheetRelayUrl(sheetUrlInput.value);
-    if (!url) {
-      setStatus('Web App URL 格式不對，應為 https://script.google.com/macros/s/…/exec');
-      sheetUrlInput.focus();
-      return;
-    }
-    if (!sheetPasswordInput.value) {
-      setStatus('請輸入密碼（與陣容回寫同一組）。');
-      sheetPasswordInput.focus();
-      return;
-    }
-    try { localStorage.setItem(SHEET_RELAY_URL_KEY, url); } catch (e) { /* 略 */ }
-    const submitBtn = panel.querySelector('#gsb-sheet-submit');
-    submitBtn.disabled = true;
-    setStatus('直接傳到試算表中…');
-    sendSheetData(state.packTSV, sheetPasswordInput.value, url,
-      { fetch: nativeFetch }).then((result) => {
-      submitBtn.disabled = false;
-      if (result.ok) {
-        setStatus('已直接傳到試算表 ✓ 「資料」分頁寫入 ' + result.rows +
-          ' 列（含表頭，角色 ' + result.characters + ' 名），「陣容」分頁未動。');
-        sheetForm.style.display = 'none';
-      } else {
-        setStatus('直接傳試算表失敗：' + result.error);
-      }
-    });
-  });
   // 傳到網站看（MMBL 式真連結）：點擊先註冊監聽（不
   // preventDefault），網站 ready 後才傳 TSV；手機桌面統一。
   // tsv 與複製全部同一份 state.packTSV。
@@ -1381,7 +1239,6 @@
     btnTransfer.style.pointerEvents = '';
     btnTransfer.style.opacity = '';
     btnTransferFallback.disabled = false;
-    btnSheetRelay.disabled = false;
   }
   function hideCopyArea() { copyAreaEl.style.display = 'none'; }
   function showPopupButton() { popupActionEl.style.display = ''; }
