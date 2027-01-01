@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2027.01.01-3';
+  var GSB_VERSION = 'v2027.01.01-4';
 
   // 舊書籤（直接載 src、無新 loader 標記）提示換新版，不擋使用。
   var GSB_OLD_BOOKMARK_NOTICE = globalThis.__GSB_LOADER_V2 ? '' : '<div style="margin:8px 0;padding:8px 10px;border:1px solid #f0b429;border-radius:8px;background:rgba(240,180,41,.15);font-size:13px">書籤有新版，請到<a href="https://hot-ice-cream.github.io/GameSyncBookmarklet/maimai.html" target="_blank" rel="noopener">安裝頁重新拖一次</a>（手機重新複製）；舊版仍可繼續使用。</div>';
@@ -529,7 +529,7 @@
     var who = '';
     if (playerInfo && playerInfo.cardName) who += '卡名：' + playerInfo.cardName + '、';
     if (playerInfo && playerInfo.rating) who += 'Rating ' + playerInfo.rating + '、';
-    return '抓取完成：' + who + '譜面 ' + scores.length + ' 張（有成績 ' + played + ' 筆）' +
+    return '抓取完成：' + who + '有成績 ' + played + ' 筆' +
       (titles ? '、稱號 ' + titles.length + ' 筆' : '') + '。';
   }
 
@@ -1334,8 +1334,7 @@
 
       var hint = document.createElement('div');
       hint.style.cssText = 'margin:6px 0;color:#9aa3b5';
-      hint.textContent = '使用方式：點下面「複製全部」後，到 Google 試算表開啟「資料」分頁，先清空舊資料，再點選 A1 貼上（Ctrl+V）。' +
-        '達成率是純數字四位小數（不帶 %），貼上試算表不會被百分比格式截成兩位，網站直接讀數字。';
+      hint.textContent = '點「複製全部」貼到試算表「資料」分頁 A1，或傳到網站看。';
       body.appendChild(hint);
 
       if (result.titleError) {

@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2027.01.01-3';
+  const GSB_VERSION = 'v2027.01.01-4';
 
   // 舊書籤（直接載 src、無新 loader 標記）提示換新版，不擋使用。
   var GSB_OLD_BOOKMARK_NOTICE = globalThis.__GSB_LOADER_V2 ? '' : '<div style="margin:8px 0;padding:8px 10px;border:1px solid #f0b429;border-radius:8px;background:rgba(240,180,41,.15);font-size:13px">書籤有新版，請到<a href="https://hot-ice-cream.github.io/GameSyncBookmarklet/chunithm.html" target="_blank" rel="noopener">安裝頁重新拖一次</a>（手機重新複製）；舊版仍可繼續使用。</div>';
@@ -86,10 +86,7 @@
     LinkedGate: ['GATE', '解禁狀態'],
     '稱號': ['稱號', '稀有度'],
   };
-  const PACK_HINT = '貼上方式：先清空試算表「資料」分頁的舊內容，再點 A1 貼上（一包全部）。'
-    + '[全曲成績] 只含有成績的譜面，未打的由網站目錄補齊；單包不輸出分類/版本/等級/定數等靜態欄位。'
-    + '想直接看試算表可用下方「分開複製（詳細版）」逐頁貼到同名分頁（含詳細欄位）。'
-    + 'LinkedGate 解禁狀態會覆蓋人工維護的狀態，貼上前請留意。';
+  const PACK_HINT = '點「複製全部」貼到試算表「資料」分頁 A1，或傳到網站看。';
   // 分開複製（詳細版）欄位，照正式表分頁；內部寬列本來就有這些欄，
   // 單包 slim 不輸出、詳細版才輸出。各難度只含有成績譜面。
   const DETAIL_HEADERS = {
@@ -789,7 +786,7 @@
         if (res.status >= 400) throw new Error(`${diff.toUpperCase()} 全曲回 HTTP ${res.status}`);
         const rows = parseGenre(parseHtmlDoc(res.text), diff);
         const scored = rows.filter((r) => r[5]).length;
-        ctx.log(`${diff.toUpperCase()}：全曲 ${rows.length}，有成績 ${scored}`);
+        ctx.log(`${diff.toUpperCase()} 有成績 ${scored}`);
         return rows;
       } catch (err) {
         if (err.isSessionError) throw err;
@@ -1050,6 +1047,7 @@
       + '<button type="button" data-gsb-close aria-label="關閉" title="關閉" style="flex:0 0 auto;white-space:nowrap;'
       + 'background:none;border:none;color:#f2f4f8;font-size:18px;line-height:1.2;padding:2px 4px;cursor:pointer">✕</button></div>' + GSB_OLD_BOOKMARK_NOTICE
       + '<div data-gsb-status style="margin:0;color:#c9cedb;white-space:pre-wrap"></div>'
+      + '<div style="height:8px;background:#2a3242;border-radius:4px;margin:8px 0;overflow:hidden"><div data-gsb-bar style="height:100%;width:0;background:#3b82f6;transition:width .3s"></div></div>'
       + '<div data-gsb-log style="margin-top:6px;font-size:13px;color:#9aa3b5;white-space:pre-wrap"></div>'
       + '<div data-gsb-buttons style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"></div>'
       // 貼上說明預設隱藏：錯誤頁面／抓取中不顯示，
@@ -1066,6 +1064,26 @@
   function panelLog(text) {
     const el = panel && panel.querySelector('[data-gsb-log]');
     if (el) el.textContent += (el.textContent ? '\n' : '') + text;
+  }
+  // maimai 同款進度條：依抓取步驟推進，完成滿格。
+  function setProgress(done, total) {
+    const el = panel && panel.querySelector('[data-gsb-bar]');
+    if (el) el.style.width = Math.round(done / total * 100) + '%';
+  }
+  // 完成摘要兩行：玩家/Rating、BEST/NEW、各難度有成績、稱號、GATE 解禁數。
+  function completionSummary(d) {
+    const scored = (rows) => (rows || []).filter((r) => r[5]).length;
+    const diffs = DIFFICULTIES.map((diff) =>
+      DIFF_SHEET[diff] + ' ' + scored(d.diffRows[diff])).join(' ');
+    const we = (d.worldsEndRows || []).filter((r) => r[4]).length;
+    const gates = LINKED_GATES.filter(([g]) =>
+      d.gateStatus && d.gateStatus[g] === '已解禁').length;
+    const player = d.player || {};
+    return '抓取完成：' + (player['玩家名'] || '') +
+      (player.Rating ? ' Rating ' + player.Rating : '') + '\n' +
+      'BEST ' + d.best.length + '/NEW ' + d.recent.length + '・' + diffs +
+      ' WE ' + we + '・稱號 ' + d.trophyRows.length +
+      '・GATE 解禁 ' + gates + '/' + LINKED_GATES.length;
   }
   async function copyText(text) {
     try {
@@ -1246,13 +1264,15 @@
     const warnings = [];
     unknownImgs.clear();
     try {
-      setStatus('抓取中，請不要關閉或重新整理頁面…');
+      setStatus('抓取中…');
+      setProgress(0, 11);
       ctx.log('抓取玩家資料…');
       const player = parsePlayer(await fetchPage(ctx, '玩家資料', PATHS.player));
       if (!player['玩家名'] && !player.Rating && !player['OVER POWER']) {
         throw sessionError('玩家資料頁解析不到玩家名/Rating/OVER POWER，可能尚未登入。請先登入到看得到玩家資料，再重新執行書籤。');
       }
       packData.player = player;
+      setProgress(1, 11);
       ctx.log(`玩家：${player['玩家名'] || '（名稱未解析）'} Rating ${player.Rating || '?'}`);
 
       try {
@@ -1267,15 +1287,18 @@
         warnings.push(`BEST ${packData.best.length} / NEW ${packData.recent.length} 筆數不對（應 30/20），貼上前請檢查`);
       }
 
+      setProgress(2, 11);
       for (const diff of DIFFICULTIES) {
         const rows = await scrapeGenreLive(ctx, diff);
         if (rows === null) {
           // 單一難度失敗不整包放棄：資料包照產，[全曲成績] 缺這個難度
           warnings.push(`${DIFF_SHEET[diff]} 全曲抓取失敗，資料包的 [全曲成績] 不會有這個難度，貼上前請確認`);
           packData.diffRows[diff] = [];
+          setProgress(3 + DIFFICULTIES.indexOf(diff), 11);
           continue;
         }
         packData.diffRows[diff] = rows;
+        setProgress(3 + DIFFICULTIES.indexOf(diff), 11);
       }
 
       try {
@@ -1286,6 +1309,7 @@
         warnings.push(`WORLD'S END 抓取失敗（${err.message}），資料包的 [全曲成績] 不會有 WORLD'S END`);
       }
 
+      setProgress(8, 11);
       try {
         // 稱號頁只 GET 讀列表，絕不送出 setMain 設定表單
         packData.trophyRows = parseTrophy(await fetchPage(ctx, '稱號', PATHS.trophy));
@@ -1296,19 +1320,23 @@
         warnings.push(`稱號抓取失敗（${err.message}），資料包的 [稱號] 會是空的`);
       }
 
+      setProgress(9, 11);
       try {
         const parsed = parseLinkedGateStatus(await fetchPage(ctx, 'Linked VERSE', PATHS.linkedVerse));
         packData.gateStatus = parsed.status;
-        ctx.log(`Linked GATE 圖示 ${parsed.candidates.length} 格，判讀：${
-          LINKED_GATES.map(([g]) => `${g}=${packData.gateStatus[g] || '待確認'}`).join('、')}`);
+        ctx.log(`Linked GATE 解禁 ${LINKED_GATES.filter(([g]) => packData.gateStatus[g] === '已解禁').length}/${LINKED_GATES.length}`);
       } catch (err) {
         // Linked VERSE 抓不到不影響其他段落，解禁狀態維持待確認（同 Python 版）
         warnings.push(`Linked VERSE 抓取失敗（${err.message}），解禁狀態全部待確認，貼上會覆蓋人工維護的狀態`);
       }
 
+      setProgress(10, 11);
       if (unknownImgs.size) ctx.log(`未辨識圖示 ${unknownImgs.size} 種：${[...unknownImgs].slice(0, 10).join('、')}`);
 
-      setStatus('抓取完成。點「複製全部」，再到試算表「資料」分頁清空舊內容後點 A1 貼上。');
+      setProgress(11, 11);
+      const logEl = panel.querySelector('[data-gsb-log]');
+      if (logEl) logEl.textContent = '';
+      setStatus(completionSummary(packData));
       renderButtons(packData, warnings);
     } catch (err) {
       setStatus(err.message || String(err), true);
@@ -1325,7 +1353,7 @@
     parseLinkedGateStatus, buildLinkedGateRows, buildAllSongsRows,
     buildPackRows, buildPack, buildDetailPages, hasPackData, lookupConstants,
     extractToken, errorCodeOf, isLoginHtml, isSupportedLocation, CHUNITHM_HOME_URL,
-    PACK_SECTIONS, PACK_HEADERS, PACK_HINT, DETAIL_HEADERS, LINKED_GATES, GATE_ICON_HASH,
+    PACK_SECTIONS, PACK_HEADERS, PACK_HINT, completionSummary, DETAIL_HEADERS, LINKED_GATES, GATE_ICON_HASH,
     TRANSFER_GAME, TRANSFER_ORIGIN, TRANSFER_URL, TRANSFER_TIMEOUT_MS, uniqueTransferTarget, startTransfer,
     MOBILE_TRANSFER_URL, MOBILE_DATA_MAX_URL_LENGTH, encodeGsbData,
     decodeGsbData, buildMobileDataUrl, isMobileDevice, startMobileTransfer,
