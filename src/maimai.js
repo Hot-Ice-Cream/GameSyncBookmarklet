@@ -30,7 +30,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  var GSB_VERSION = 'v2027.01.01-2';
+  var GSB_VERSION = 'v2027.01.01-3';
 
   // 舊書籤（直接載 src、無新 loader 標記）提示換新版，不擋使用。
   var GSB_OLD_BOOKMARK_NOTICE = globalThis.__GSB_LOADER_V2 ? '' : '<div style="margin:8px 0;padding:8px 10px;border:1px solid #f0b429;border-radius:8px;background:rgba(240,180,41,.15);font-size:13px">書籤有新版，請到<a href="https://hot-ice-cream.github.io/GameSyncBookmarklet/maimai.html" target="_blank" rel="noopener">安裝頁重新拖一次</a>（手機重新複製）；舊版仍可繼續使用。</div>';
@@ -1251,19 +1251,19 @@
     panel.id = 'gsb-maimai-panel';
     panel.style.cssText = [
       'position:fixed', 'top:12px', 'right:12px', 'z-index:2147483647',
-      'width:min(340px,calc(100vw - 24px))', 'max-height:calc(100vh - 24px)',
-      'overflow:auto', 'background:#fff', 'color:#222', 'border:1px solid #ccc',
-      'border-radius:12px', 'box-shadow:0 8px 30px rgba(0,0,0,.25)',
-      'padding:14px 16px', 'font:14px/1.6 sans-serif', 'text-align:left'
+      'width:min(400px,calc(100vw - 24px))', 'max-height:calc(100vh - 24px)',
+      'overflow:auto', 'background:#1f2430', 'color:#f2f4f8', 'border:1px solid #4a5468',
+      'border-radius:12px', 'box-shadow:0 8px 32px rgba(0,0,0,.45)',
+      'padding:14px 16px', 'font:14px/1.6 system-ui,-apple-system,\"Segoe UI\",\"Microsoft JhengHei\",sans-serif', 'text-align:left', 'box-sizing:border-box'
     ].join(';');
 
     // Header 用 flex：標題可縮可換行，關閉鈕固定不被壓，
     // 避免標題（含版本號）與右上關閉鈕重疊（手機窄寬亦然）。
     var header = document.createElement('div');
-    header.style.cssText = 'display:flex;align-items:flex-start;gap:8px;margin-bottom:6px';
+    header.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px';
     var title = document.createElement('div');
-    title.textContent = 'maimai 成績同步 ' + GSB_VERSION;
-    title.style.cssText = 'flex:1 1 auto;min-width:0;font-size:16px;font-weight:bold;overflow-wrap:anywhere';
+    title.textContent = 'maimai 抓取 ' + GSB_VERSION;
+    title.style.cssText = 'flex:1 1 auto;min-width:0;font-size:16px;font-weight:700;overflow-wrap:anywhere';
     header.appendChild(title);
 
     var closeBtn = document.createElement('button');
@@ -1282,13 +1282,14 @@
     if (GSB_OLD_BOOKMARK_NOTICE) { var nb = document.createElement('div'); nb.innerHTML = GSB_OLD_BOOKMARK_NOTICE; panel.appendChild(nb); }
 
     var status = document.createElement('div');
+    status.style.cssText = 'margin:0;color:#c9cedb;white-space:pre-wrap';
     status.textContent = '準備中…';
     panel.appendChild(status);
 
     var barWrap = document.createElement('div');
-    barWrap.style.cssText = 'height:8px;background:#eee;border-radius:4px;margin:8px 0;overflow:hidden';
+    barWrap.style.cssText = 'height:8px;background:#2a3242;border-radius:4px;margin:8px 0;overflow:hidden';
     var bar = document.createElement('div');
-    bar.style.cssText = 'height:100%;width:0;background:#f39c12;transition:width .3s';
+    bar.style.cssText = 'height:100%;width:0;background:#3b82f6;transition:width .3s';
     barWrap.appendChild(bar);
     panel.appendChild(barWrap);
 
@@ -1301,7 +1302,7 @@
       bar.style.width = '0';
       body.innerHTML = '';
       var err = document.createElement('div');
-      err.style.cssText = 'color:#c0392b;white-space:pre-wrap';
+      err.style.cssText = 'color:#ff9d9d;white-space:pre-wrap';
       err.textContent = '⚠ ' + message;
       body.appendChild(err);
     }
@@ -1313,8 +1314,8 @@
       var go = document.createElement('a');
       go.href = BASE_URL;
       go.textContent = '前往 maimai DX NET 網站';
-      go.style.cssText = 'display:inline-block;margin-top:10px;background:#f39c12;' +
-        'color:#fff;text-decoration:none;border-radius:8px;padding:8px 14px;font-weight:bold';
+      go.style.cssText = 'display:inline-block;margin-top:10px;background:#3b82f6;' +
+        'color:#fff;text-decoration:none;border-radius:8px;padding:12px 14px;font-size:14px;font-weight:700';
       body.appendChild(go);
       return;
     }
@@ -1332,14 +1333,14 @@
       body.innerHTML = '';
 
       var hint = document.createElement('div');
-      hint.style.cssText = 'margin:6px 0;color:#555';
+      hint.style.cssText = 'margin:6px 0;color:#9aa3b5';
       hint.textContent = '使用方式：點下面「複製全部」後，到 Google 試算表開啟「資料」分頁，先清空舊資料，再點選 A1 貼上（Ctrl+V）。' +
         '達成率是純數字四位小數（不帶 %），貼上試算表不會被百分比格式截成兩位，網站直接讀數字。';
       body.appendChild(hint);
 
       if (result.titleError) {
         var warn = document.createElement('div');
-        warn.style.cssText = 'color:#c0392b;margin:6px 0';
+        warn.style.cssText = 'color:#ff9d9d;margin:6px 0';
         warn.textContent = '⚠ 稱號抓取失敗，本次略過 [稱號] 區段（成績不受影響）：' +
           result.titleError;
         body.appendChild(warn);
@@ -1348,7 +1349,7 @@
       var packTsv = rowsToTsv(result.packRows);
       var copyBtn = document.createElement('button');
       copyBtn.style.cssText = 'display:block;width:100%;margin:6px 0;padding:12px;' +
-        'cursor:pointer;border:1px solid #bbb;border-radius:8px;background:#fafafa';
+        'cursor:pointer;border:1px solid #4a5468;border-radius:8px;background:#2a3242;color:#f2f4f8;font-size:14px;font-weight:700';
       var copyLabel = '複製全部';
       copyBtn.textContent = copyLabel;
       copyBtn.onclick = function () {
@@ -1370,11 +1371,11 @@
       transferBtn.target = uniqueTransferTarget();
             transferBtn.style.cssText = 'display:block;width:100%;box-sizing:border-box;' +
         'margin:6px 0;padding:12px;cursor:pointer;border:1px solid #177245;' +
-        'border-radius:8px;background:#177245;color:#fff;font-weight:bold;' +
+        'border-radius:8px;background:#177245;color:#fff;font-weight:700;' +
         'text-align:center;text-decoration:none';
       transferBtn.textContent = '傳到網站看';
       var transferStatus = document.createElement('div');
-      transferStatus.style.cssText = 'margin:6px 0;color:#555';
+      transferStatus.style.cssText = 'margin:6px 0;color:#9aa3b5';
       transferStatus.textContent = '點「傳到網站看」開新分頁，網站準備好會自動收到成績。';
       var showTransfer = function (message) { transferStatus.textContent = message; };
       // 備援按鈕預設隱藏（v2026.12.28-3）：主傳輸失敗才顯示並啟用；
@@ -1413,8 +1414,8 @@
       fallbackBtn = document.createElement('button');
       fallbackBtn.type = 'button';
       fallbackBtn.disabled = true;
-      fallbackBtn.style.cssText = 'display:none;width:100%;margin:6px 0;padding:10px;' +
-        'cursor:pointer;border:1px solid #bbb;border-radius:8px;background:#fafafa;color:#555';
+      fallbackBtn.style.cssText = 'display:none;width:100%;margin:6px 0;padding:12px;' +
+        'cursor:pointer;border:1px solid #4a5468;border-radius:8px;background:#2a3242;color:#9aa3b5;font-size:13px';
       fallbackBtn.textContent = '備援傳輸（網址/複製）';
       fallbackBtn.onclick = function () {
         startMobileTransfer(packTsv, showTransfer, { copyText: copyTextForMobile });
@@ -1424,11 +1425,11 @@
 
       // 分開複製（詳細版）：逐頁按鈕，貼到同名分頁 A1（先清空舊內容）。
       var detailTitle = document.createElement('div');
-      detailTitle.style.cssText = 'margin:12px 0 4px;font-weight:bold';
+      detailTitle.style.cssText = 'margin:12px 0 4px;font-weight:700';
       detailTitle.textContent = '分開複製（詳細版）';
       body.appendChild(detailTitle);
       var detailHint = document.createElement('div');
-      detailHint.style.cssText = 'margin:0 0 6px;color:#555';
+      detailHint.style.cssText = 'margin:0 0 6px;color:#9aa3b5';
       detailHint.textContent = '想直接看試算表的話，逐頁複製貼到同名分頁（先清空舊內容，再點 A1 貼上）。' +
         '各難度含等級／Rank／DX 星星等詳細欄位，分類／版本／定數留空（網站目錄會補）。';
       body.appendChild(detailHint);
@@ -1437,13 +1438,13 @@
       buildDetailPages(result.scores, result.titles, result.syncTime, result.playerInfo)
         .forEach(function (page) {
           var btn = document.createElement('button');
-          btn.style.cssText = 'padding:10px 12px;cursor:pointer;border:1px solid #bbb;' +
-            'border-radius:8px;background:#fafafa';
+          btn.style.cssText = 'padding:10px 12px;cursor:pointer;border:1px solid #4a5468;' +
+            'border-radius:8px;background:#2a3242;color:#f2f4f8;font-size:13px';
           if (!page.rows) {
             btn.textContent = page.name + '（抓取失敗）';
             btn.disabled = true;
             btn.style.cursor = 'not-allowed';
-            btn.style.color = '#999';
+            btn.style.color = '#9aa3b5';
           } else {
             var label = page.name;
             btn.textContent = label;

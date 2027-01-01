@@ -43,7 +43,7 @@
   'use strict';
   // 版本號：與 build.mjs VERSION 一致（build 會檢查），面板標題顯示；
   // 熱更新版載入的即此檔，看到的版本就是實際跑的版本。
-  const GSB_VERSION = 'v2027.01.01-2';
+  const GSB_VERSION = 'v2027.01.01-3';
 
   // 舊書籤（直接載 src、無新 loader 標記）提示換新版，不擋使用。
   var GSB_OLD_BOOKMARK_NOTICE = globalThis.__GSB_LOADER_V2 ? '' : '<div style="margin:8px 0;padding:8px 10px;border:1px solid #f0b429;border-radius:8px;background:rgba(240,180,41,.15);font-size:13px">書籤有新版，請到<a href="https://hot-ice-cream.github.io/GameSyncBookmarklet/chunithm.html" target="_blank" rel="noopener">安裝頁重新拖一次</a>（手機重新複製）；舊版仍可繼續使用。</div>';
@@ -1039,22 +1039,22 @@
     if (old) old.remove();
     panel = document.createElement('div');
     panel.id = 'gsb-chunithm-panel';
-    panel.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;width:min(430px,calc(100vw - 24px));'
-      + 'max-height:calc(100vh - 24px);overflow:auto;background:#16181d;color:#f2f3f5;border:1px solid #3a3f4a;'
-      + 'border-radius:12px;padding:14px 16px;font:14px/1.55 -apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;'
-      + 'box-shadow:0 8px 32px rgba(0,0,0,.55)';
+    panel.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;width:min(400px,calc(100vw - 24px));'
+      + 'max-height:calc(100vh - 24px);overflow:auto;background:#1f2430;color:#f2f4f8;border:1px solid #4a5468;'
+      + 'border-radius:12px;padding:14px 16px;font:14px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;'
+      + 'box-shadow:0 8px 32px rgba(0,0,0,.45);text-align:left;box-sizing:border-box';
     // Header flex：標題可縮可換行，關閉鈕（只留 ✕）固定不被壓，
     // 避免標題與關閉鈕重疊（手機窄寬亦然）。
-    panel.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
-      + '<strong style="flex:1 1 auto;min-width:0;font-size:16px;overflow-wrap:anywhere">CHUNITHM 成績抓取 ' + GSB_VERSION + '</strong>'
+    panel.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px">'
+      + '<strong style="flex:1 1 auto;min-width:0;font-size:16px;font-weight:700;overflow-wrap:anywhere">CHUNITHM 抓取 ' + GSB_VERSION + '</strong>'
       + '<button type="button" data-gsb-close aria-label="關閉" title="關閉" style="flex:0 0 auto;white-space:nowrap;'
-      + 'background:none;border:none;color:#f2f3f5;font-size:18px;line-height:1.2;padding:2px 4px;cursor:pointer">✕</button></div>' + GSB_OLD_BOOKMARK_NOTICE
-      + '<div data-gsb-status style="margin-top:8px;color:#c9cedb"></div>'
-      + '<div data-gsb-log style="margin-top:6px;font-size:12.5px;color:#9aa3b5;white-space:pre-wrap"></div>'
+      + 'background:none;border:none;color:#f2f4f8;font-size:18px;line-height:1.2;padding:2px 4px;cursor:pointer">✕</button></div>' + GSB_OLD_BOOKMARK_NOTICE
+      + '<div data-gsb-status style="margin:0;color:#c9cedb;white-space:pre-wrap"></div>'
+      + '<div data-gsb-log style="margin-top:6px;font-size:13px;color:#9aa3b5;white-space:pre-wrap"></div>'
       + '<div data-gsb-buttons style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px"></div>'
       // 貼上說明預設隱藏：錯誤頁面／抓取中不顯示，
       // renderButtons（成功或部分成功可複製）才顯示。
-      + '<div data-gsb-note style="display:none;margin-top:10px;font-size:12.5px;color:#9aa3b5;white-space:pre-wrap"></div>';
+      + '<div data-gsb-note style="display:none;margin-top:10px;font-size:13px;color:#9aa3b5;white-space:pre-wrap"></div>';
     document.body.appendChild(panel);
     panel.querySelector('[data-gsb-close]').addEventListener('click', () => panel.remove());
     return panel;
@@ -1140,7 +1140,7 @@
       + 'font-size:14px;font-weight:700;text-decoration:none;text-align:center';
     transferBtn.textContent = '傳到網站看';
     const transferStatus = document.createElement('div');
-    transferStatus.style.cssText = 'width:100%;font-size:12.5px;color:#9aa3b5';
+    transferStatus.style.cssText = 'width:100%;font-size:13px;color:#9aa3b5';
     transferStatus.textContent = '點「傳到網站看」開新分頁，網站準備好會自動收到成績。';
     const showTransfer = (message) => { transferStatus.textContent = message; };
     // 備援按鈕預設隱藏（v2026.12.28-4）：主傳輸失敗才顯示並啟用；
@@ -1176,7 +1176,7 @@
     fallbackBtn = document.createElement('button');
     fallbackBtn.type = 'button';
     fallbackBtn.disabled = true;
-    fallbackBtn.style.cssText = 'display:none;background:#2a2e37;color:#c9cedb;border:1px solid #454b59;'
+    fallbackBtn.style.cssText = 'display:none;background:#2a3242;color:#9aa3b5;border:1px solid #4a5468;'
       + 'border-radius:8px;padding:12px 14px;cursor:pointer;font-size:13px';
     fallbackBtn.textContent = '備援傳輸（網址/複製）';
     fallbackBtn.addEventListener('click', () => {
@@ -1192,7 +1192,7 @@
     detailTitle.textContent = '分開複製（詳細版）';
     detailBox.appendChild(detailTitle);
     const detailHint = document.createElement('div');
-    detailHint.style.cssText = 'font-size:12.5px;color:#9aa3b5;margin-bottom:6px';
+    detailHint.style.cssText = 'font-size:13px;color:#9aa3b5;margin-bottom:6px';
     detailHint.textContent = '逐頁複製貼到同名分頁（先清空舊內容，再點 A1 貼上）；'
       + '各難度含分類/版本/等級/定數/評級/單曲Rating，方便直接讀表。';
     detailBox.appendChild(detailHint);
@@ -1201,7 +1201,7 @@
     for (const page of buildDetailPages(packData)) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.style.cssText = 'background:#2a2e37;color:#f2f3f5;border:1px solid #454b59;'
+      b.style.cssText = 'background:#2a3242;color:#f2f4f8;border:1px solid #4a5468;'
         + 'border-radius:8px;padding:10px 12px;cursor:pointer;font-size:13px';
       const label = page.name;
       b.textContent = label;
@@ -1232,7 +1232,7 @@
       go.href = CHUNITHM_HOME_URL;
       go.textContent = '前往 CHUNITHM NET 網站';
       go.style.cssText = 'display:inline-block;background:#3b82f6;color:#fff;' +
-        'text-decoration:none;border-radius:8px;padding:12px 14px;font-weight:700';
+        'text-decoration:none;border-radius:8px;padding:12px 14px;font-size:14px;font-weight:700';
       box.appendChild(go);
       return;
     }
